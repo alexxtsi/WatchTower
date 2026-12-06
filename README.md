@@ -25,7 +25,7 @@ The project is developed incrementally, evolving from a modular full-stack appli
 | Component | Technology | Status |
 |---|---|---|
 | Frontend | Angular / TypeScript | Planned |
-| Backend | Python / Flask | Planned |
+| Backend | Python / FastApi/ Uvicorn | Planned |
 | Database | PostgreSQL | Planned |
 | Background services | C# / .NET | Planned |
 | Messaging | RabbitMQ | Planned |
