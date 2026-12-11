@@ -31,3 +31,9 @@ class InMemoryMonitorRepository(MonitorRepository):
                 monitor.model_copy(deep=True)
                 for monitor in self._monitors
             ]
+    def get_by_id(self, monitor_id: int) -> MonitorResponse | None:
+        with self._lock:
+            for monitor in self._monitors:
+                if monitor.id == monitor_id:
+                    return monitor.model_copy(deep=True)
+        return None
