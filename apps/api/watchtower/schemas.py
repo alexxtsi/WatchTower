@@ -11,3 +11,10 @@ class MonitorCreate(BaseModel):
 class MonitorResponse(MonitorCreate):
     id: int
     status: str = "pending"
+
+class MonitorCheckResponse(BaseModel):
+    monitor_id: int
+    healthy: bool
+    status_code: int | None
+    elapsed_ms: float
+    error: str | None

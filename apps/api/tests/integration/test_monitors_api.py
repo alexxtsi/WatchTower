@@ -1,4 +1,7 @@
 
+import socket
+from unittest.mock import MagicMock
+
 import pytest
 
 
@@ -157,3 +160,46 @@ def test_unsupported_http_method(client):
     response = client.post("/health/live")
 
     assert response.status_code == 405
+
+
+def test_check_nonexistent_monitor(client):
+    response = client.post(
+        "/api/v1/monitors/999999/check"
+    )
+
+    assert response.status_code == 404
+    assert response.json()["detail"] == "Monitor not found"
+
+
+def test_check_disallowed_target(client, monkeypatch):
+
+    # Arrange
+    mock_checker = MagicMock()
+
+    monkeypatch.setattr(
+        "watchtower.services.monitor_service.check_http",
+        mock_checker
+    )
+    response = client.post(
+        "/api/v1/monitors",
+        json={
+            "name": "Disallowed target",
+            "url": "https://example.com"
+        }
+    )
+    
+    assert response.status_code == 201
+    monitor_id = response.json()["id"]
+
+    # Act
+    response = client.post(
+        f"/api/v1/monitors/{monitor_id}/check"
+    )
+
+    # Assert
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "Monitoring target is not allowed"
+    )
+
+    mock_checker.assert_not_called()

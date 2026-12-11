@@ -12,3 +12,6 @@ class MonitorRepository(ABC):
     @abstractmethod
     def get_all(self) -> list[MonitorResponse]:
         pass
+    @abstractmethod
+    def get_by_id() -> MonitorResponse | None:
+        pass

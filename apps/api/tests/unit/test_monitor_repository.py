@@ -125,3 +125,19 @@ def test_returned_monitor_is_independent(
 
     # Assert
     assert repository.get_all()[0].name == "Google"
+
+def test_get_existing_monitor_by_id(repository, monitor):
+    # Arrange
+    created_monitor = repository.create(monitor)
+
+    # Act
+    result = repository.get_by_id(created_monitor.id)
+
+    # Assert
+    assert result == created_monitor
+
+
+def test_get_nonexistent_monitor_by_id(repository):
+    result = repository.get_by_id(999)
+
+    assert result is None
