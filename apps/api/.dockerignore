@@ -1,0 +1,6 @@
+*
+!requirements.txt
+!watchtower/
+!labs/
+**/__pycache__/
+**/*.pyc
