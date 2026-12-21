@@ -1,8 +1,11 @@
 from fastapi import FastAPI
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from watchtower.api import health, monitors
 from watchtower.repositories.base import MonitorRepository
-from watchtower.repositories.in_memory import InMemoryMonitorRepository
+from watchtower.database import engine
+from watchtower.repositories.sql import SqlMonitorRepository
 from watchtower.services.monitor_service import MonitorService
 
 
@@ -17,9 +20,13 @@ def create_app(
     )
 
     if repository is None:
-        repository = InMemoryMonitorRepository()
+        repository = SqlMonitorRepository(engine)
 
     app.state.monitor_service = MonitorService(repository)
+
+    @app.exception_handler(SQLAlchemyError)
+    async def database_error(request, exc):
+        return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
 
     app.include_router(health.router)
     app.include_router(monitors.router)
