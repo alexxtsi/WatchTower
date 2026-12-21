@@ -3,7 +3,6 @@ kind: Deployment
 metadata:
   name: {{ .Release.Name }}
 spec:
-  # Each API process has its own in-memory monitor repository.
   replicas: 1
   strategy:
     type: Recreate
@@ -26,6 +25,18 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
+      initContainers:
+        - name: migrate
+          image: {{ .Values.image | quote }}
+          command: ["python", "-m", "alembic", "upgrade", "head"]
+          envFrom:
+            - secretRef:
+                name: {{ .Values.databaseSecret | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
       containers:
         - name: api
           image: {{ required "Set image to the published WatchTower image including its tag" .Values.image | quote }}
