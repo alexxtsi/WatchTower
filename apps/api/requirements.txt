@@ -22,3 +22,5 @@ psycopg==3.3.10
 psycopg-binary==3.3.10
 python-dotenv==1.2.4
 SQLAlchemy==2.0.59
+certifi==2026.11.20
+httpcore==1.0.9
