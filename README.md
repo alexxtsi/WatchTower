@@ -1,79 +1,107 @@
 # WatchTower
 
-A universal digital monitoring platform for websites, APIs, network services, infrastructure and digital content.
+WatchTower v0.1.0 is a local dashboard for manual HTTP and TCP monitoring.
+Angular talks to FastAPI through a development proxy. PostgreSQL stores monitor
+settings, the latest status and check history. See the [Sprint 1 board](docs/sprint-1.md).
 
-## Overview
+## Run locally
 
-WatchTower provides a centralized interface for configuring monitoring targets, executing automated checks, analyzing historical results and receiving actionable alerts.
+Tested with Python 3.10, PostgreSQL 14, Node 22 and npm 10. Keep both servers
+on loopback. This release has no login. Anyone with API access can change or
+delete all monitors. Use only lab data and keep credentials out of URLs.
 
-The project is developed incrementally, evolving from a modular full-stack application into a distributed, cloud-native platform.
+1. From a PostgreSQL administrator account, create a dedicated login and empty
+   database. The password prompt keeps the password out of shell history.
 
-## Features
+   ```sh
+   createuser --pwprompt watchtower_app
+   createdb --owner=watchtower_app watchtower
+   ```
 
-### MVP — In development
+2. From the repository root, set up the API. Edit the ignored `.env` file to
+   match the connection and password. The database owner runs migrations.
 
-- [ ] HTTP/HTTPS availability monitoring
-- [ ] TCP connectivity monitoring
-- [ ] Monitor management dashboard
-- [ ] Historical check results
-- [ ] Automated scheduled checks
-- [ ] Incident detection and recovery
-- [ ] Telegram notifications
+   ```sh
+   cd apps/api
+   python3 -m venv .venv
+   . .venv/bin/activate
+   python -m pip install -r requirements-dev.txt
+   cp -n .env.example .env
+   # Set DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD in .env.
+   python -m alembic upgrade head
+   python -m uvicorn watchtower.main:app
+   ```
 
-## Technology Stack
+3. In a second terminal at the repository root, run the fixture.
 
-| Component | Technology | Status |
-|---|---|---|
-| Frontend | Angular / TypeScript | Planned |
-| Backend | Python / FastApi/ Uvicorn | Planned |
-| Database | PostgreSQL | Planned |
-| Background services | C# / .NET | Planned |
-| Messaging | RabbitMQ | Planned |
-| Cache | Redis | Planned |
-| Containerization | Docker | Planned |
-| Orchestration | Kubernetes | Planned |
-| CI/CD | GitHub Actions | Planned |
-| GitOps | Helm / ArgoCD | Planned |
-| Infrastructure | AWS / Terraform | Planned |
-| Observability | Prometheus / Grafana | Planned |
+   ```sh
+   python3 apps/api/labs/http_target.py
+   ```
 
-## Repository Structure
+4. In a third terminal at the repository root, start the dashboard.
 
-```text
-watchtower/
-├── apps/
-│   ├── api/
-│   └── frontend/
-├── docs/
-│   └── decisions/
-├── .gitignore
-└── README.md
+   ```sh
+   cd apps/frontend
+   npm ci
+   npm run build
+   npm start
+   ```
+
+Open [WatchTower](http://localhost:4200) and [API docs](http://127.0.0.1:8000/docs).
+The proxy forwards `/api/**` to port 8000. The build output is in
+`apps/frontend/dist/watchtower/browser`.
+
+## Five-minute demo
+
+1. Name a monitor **Lab**, choose the healthy endpoint, click **Add monitor**,
+   then **Run Now**. Expect **up**, HTTP 200, a duration and a timestamp.
+2. Use **Edit** and **Save changes** to switch to each target below, then run
+   once per target. A changed URL resets the current status to pending.
+3. Reload and select **History**. Each run has one row, newest first, including
+   its original URL. Stop and restart Uvicorn to check persistence.
+4. **Delete** asks for confirmation and permanently removes the monitor and
+   its history together.
+
+| Allowed target | Expected result |
+| --- | --- |
+| `http://127.0.0.1:8081/healthy` | Up, HTTP 200 |
+| `http://127.0.0.1:8081/unavailable` | Down, HTTP 503 |
+| `http://127.0.0.1:8081/slow` | Down, timeout after about 3 seconds |
+| `http://127.0.0.1:8081/unknown` | Down, HTTP 404 |
+| `tcp://127.0.0.1:8081` | Up with the fixture running, connection refused when stopped |
+
+## API and verification
+
+The collection is `/api/v1/monitors`. GET lists monitors and POST creates one
+from `{"name":"Lab","url":"tcp://127.0.0.1:8081"}`. GET, PUT (full replacement)
+and DELETE operate on `/{id}`. POST `/{id}/check` starts a new execution on
+each request. A unique execution UUID identifies its single persisted result.
+GET `/{id}/history?limit=20` returns 1–100 results at most. Timestamps use UTC.
+The interval (10–3600 seconds) and enabled flag are stored for future scheduling.
+Checks run only on demand.
+
+The API accepts HTTP, HTTPS and TCP settings. Only the exact normalized lab
+targets above can run. Redirects are disabled. A blocked target returns 403
+without opening a connection or recording a result. Missing monitors return
+404, invalid input 422 and unavailable storage 503. Errors use FastAPI's
+`detail` field. A completed unhealthy check returns 200 with `healthy: false`.
+
+From `apps/api` with the virtual environment active and the five DB variables
+configured for a **disposable test database**, run the following checks.
+
+```sh
+python -m alembic upgrade head
+python -m alembic check
+WT_TEST_POSTGRES=1 python -m pytest -q
+curl -f http://127.0.0.1:8000/health/live
+curl -f http://127.0.0.1:8000/health/ready
+curl -f http://127.0.0.1:8000/openapi.json -o /dev/null
 ```
 
-## Development Roadmap
-
-1. Full-stack application foundation
-2. Docker and Docker Compose
-3. Distributed background processing
-4. Advanced monitoring capabilities
-5. Kubernetes orchestration
-6. CI/CD and GitOps
-7. Observability
-8. AWS cloud infrastructure
-9. Distributed monitoring agents
-
-## Development Practices
-
-- Incremental, working releases
-- Feature branches and pull requests
-- Automated testing
-- Documented architecture decisions
-- Infrastructure as Code
-- Security by design
-
-## Project Status
-
-Early development — Sprint 1.
+Without `WT_TEST_POSTGRES=1`, pytest skips the live database test. The API
+still reads connection settings at import. To simulate an outage safely,
+start a separate Uvicorn process with an unused DB port. Readiness should
+return 503 while liveness returns 200.
 
 ## Deploy the API on RKE2
 
@@ -108,7 +136,6 @@ For a private registry, add `--set 'imagePullSecrets[0].name=regcred'` to
 Helm using an existing pull Secret in the same namespace. To reuse a database
 Secret with another name, set `--set databaseSecret=my-secret`.
 
-The API checks PostgreSQL for readiness but keeps monitors in memory.
-Pod restarts and upgrades clear monitors. The chart runs one replica and
-upgrades briefly interrupt service. Checks currently support only the bundled
-lab targets, such as `http://127.0.0.1:8081/healthy`.
+The chart runs the Alembic upgrade as an init container before starting the
+API. Use a database role with schema creation rights. The chart serves only
+the API and fixture. Keep this unauthenticated deployment private.
