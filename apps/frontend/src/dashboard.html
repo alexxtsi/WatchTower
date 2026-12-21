@@ -1,0 +1,44 @@
+<h1>WatchTower</h1>
+<p>Manual checks · Local lab</p>
+<form (ngSubmit)="save()">
+  <label>Name<input name="name" [(ngModel)]="name" required maxlength="100" [disabled]="busy"></label>
+  <label>Target
+    <select name="url" [(ngModel)]="url" [disabled]="busy">
+      @if (!targets.includes(url)) { <option [value]="url">{{ url }} (blocked)</option> }
+      @for (target of targets; track target) { <option [value]="target">{{ target }}</option> }
+    </select>
+  </label>
+  <button [disabled]="busy || !name.trim()">{{ editing ? 'Save changes' : 'Add monitor' }}</button>
+  @if (editing) { <button type="button" [disabled]="busy" (click)="edit()">Cancel</button> }
+</form>
+@if (error) { <p role="alert">{{ error }}</p> }
+@if (busy) { <p role="status">Working…</p> }
+@for (m of monitors; track m.id) {
+  <article>
+    <div><strong>{{ m.name }}</strong><small>{{ m.url }}</small></div>
+    <b [class]="m.status">{{ m.status }}</b>
+    <nav [attr.aria-label]="m.name">
+      <button [disabled]="busy" (click)="show(m, true)">Run Now</button>
+      <button [disabled]="busy" (click)="show(m)">History</button>
+      <button [disabled]="busy" (click)="edit(m)">Edit</button>
+      <button [disabled]="busy" (click)="remove(m)">Delete</button>
+    </nav>
+  </article>
+  @if (selected?.id === m.id) {
+    <section aria-live="polite">
+      <h2>{{ m.name }} · Recent checks</h2>
+      <ol>
+        @for (r of history; track r.execution_id) {
+          <li>
+            <strong>{{ r.healthy ? 'Up' : 'Down' }}</strong>
+            @if (r.status_code) { HTTP {{ r.status_code }} }
+            {{ r.error }} · {{ r.elapsed_ms }} ms · {{ r.checked_at | date:'medium' }}
+            <small>{{ r.url }}</small>
+          </li>
+        } @empty { <li>No checks yet.</li> }
+      </ol>
+    </section>
+  }
+} @empty {
+  @if (!busy && !error) { <p>Add a monitor to run your first check.</p> }
+}
