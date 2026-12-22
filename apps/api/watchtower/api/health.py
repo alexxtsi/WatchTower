@@ -18,12 +18,14 @@ def liveness():
 @router.get("/ready")
 def readiness(db: Annotated[Session, Depends(get_db)]):
     try:
-        db.execute(text("SELECT 1"))
-        # Verify both tables are accessible without scanning monitoring data.
         db.execute(
             text(
+                "SELECT 1 "
+                "FROM ("
                 "SELECT id FROM monitors "
-                "UNION ALL SELECT id FROM monitor_checks LIMIT 0"
+                "UNION ALL SELECT id FROM monitor_checks"
+                ") AS monitored_tables "
+                "LIMIT 0"
             )
         )
     except SQLAlchemyError as exc:
