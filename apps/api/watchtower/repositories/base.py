@@ -1,17 +1,26 @@
 from abc import ABC, abstractmethod
 
-from watchtower.schemas import MonitorCreate, MonitorResponse
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
 
 
 class MonitorRepository(ABC):
+    @abstractmethod
+    def create(self, monitor: MonitorCreate) -> MonitorResponse: ...
 
     @abstractmethod
-    def create(self, monitor: MonitorCreate) -> MonitorResponse:
-        pass
+    def get_all(self) -> list[MonitorResponse]: ...
 
     @abstractmethod
-    def get_all(self) -> list[MonitorResponse]:
-        pass
+    def get_by_id(self, monitor_id: int) -> MonitorResponse | None: ...
+
     @abstractmethod
-    def get_by_id() -> MonitorResponse | None:
-        pass
+    def update(self, monitor_id: int, monitor: MonitorCreate) -> MonitorResponse | None: ...
+
+    @abstractmethod
+    def delete(self, monitor_id: int) -> bool: ...
+
+    @abstractmethod
+    def record(self, result: MonitorCheckResponse) -> bool: ...
+
+    @abstractmethod
+    def history(self, monitor_id: int, limit: int) -> list[MonitorCheckResponse]: ...

@@ -1,39 +1,67 @@
 from threading import Lock
 
 from watchtower.repositories.base import MonitorRepository
-from watchtower.schemas import MonitorCreate, MonitorResponse
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
 
 
 class InMemoryMonitorRepository(MonitorRepository):
-
     def __init__(self):
-        self._monitors: list[MonitorResponse] = []
+        self._monitors: dict[int, MonitorResponse] = {}
+        self._checks: list[MonitorCheckResponse] = []
         self._next_id = 1
         self._lock = Lock()
 
     def create(self, monitor: MonitorCreate) -> MonitorResponse:
-
         with self._lock:
-            new_monitor = MonitorResponse(
-                id=self._next_id,
-                **monitor.model_dump()
-            )
-
-            self._monitors.append(new_monitor)
+            item = MonitorResponse(id=self._next_id, **monitor.model_dump())
+            self._monitors[item.id] = item
             self._next_id += 1
-
-            return new_monitor.model_copy(deep=True)
+            return item.model_copy()
 
     def get_all(self) -> list[MonitorResponse]:
-
         with self._lock:
-            return [
-                monitor.model_copy(deep=True)
-                for monitor in self._monitors
-            ]
+            return [m.model_copy() for m in self._monitors.values()]
+
     def get_by_id(self, monitor_id: int) -> MonitorResponse | None:
         with self._lock:
-            for monitor in self._monitors:
-                if monitor.id == monitor_id:
-                    return monitor.model_copy(deep=True)
-        return None
+            item = self._monitors.get(monitor_id)
+            return item.model_copy() if item else None
+
+    def update(self, monitor_id: int, monitor: MonitorCreate) -> MonitorResponse | None:
+        with self._lock:
+            old = self._monitors.get(monitor_id)
+            if old is None:
+                return None
+            item = MonitorResponse(id=monitor_id, **monitor.model_dump())
+            if old.url == item.url:
+                item.status, item.last_checked_at = old.status, old.last_checked_at
+            self._monitors[monitor_id] = item
+            return item.model_copy()
+
+    def delete(self, monitor_id: int) -> bool:
+        with self._lock:
+            if self._monitors.pop(monitor_id, None) is None:
+                return False
+            self._checks = [c for c in self._checks if c.monitor_id != monitor_id]
+            return True
+
+    def record(self, result: MonitorCheckResponse) -> bool:
+        with self._lock:
+            item = self._monitors.get(result.monitor_id)
+            if item is None:
+                return False
+            if any(c.execution_id == result.execution_id for c in self._checks):
+                raise ValueError("Duplicate execution")
+            self._checks.append(result.model_copy())
+            if str(item.url) == result.url and (
+                item.last_checked_at is None or item.last_checked_at <= result.checked_at
+            ):
+                item.status = "up" if result.healthy else "down"
+                item.last_checked_at = result.checked_at
+            return True
+
+    def history(self, monitor_id: int, limit: int) -> list[MonitorCheckResponse]:
+        with self._lock:
+            rows = [c for c in reversed(self._checks) if c.monitor_id == monitor_id]
+            rows.sort(key=lambda c: c.checked_at, reverse=True)
+            return [c.model_copy() for c in rows[:limit]]
