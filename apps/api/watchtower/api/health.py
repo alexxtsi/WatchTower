@@ -1,7 +1,8 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from watchtower.database import get_db
@@ -14,9 +15,21 @@ router = APIRouter(prefix="/health", tags=["Health"])
 def liveness():
     return {"status": "ok"}
 
-
 @router.get("/ready")
 def readiness(db: Annotated[Session, Depends(get_db)]):
-    # Verify both tables are accessible without scanning monitoring data.
-    db.execute(text("SELECT id FROM monitors UNION ALL SELECT id FROM monitor_checks LIMIT 0"))
+    try:
+        db.execute(text("SELECT 1"))
+        # Verify both tables are accessible without scanning monitoring data.
+        db.execute(
+            text(
+                "SELECT id FROM monitors "
+                "UNION ALL SELECT id FROM monitor_checks LIMIT 0"
+            )
+        )
+    except SQLAlchemyError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Database unavailable",
+        ) from exc
+
     return {"status": "ready"}
