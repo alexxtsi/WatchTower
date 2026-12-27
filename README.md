@@ -6,10 +6,12 @@ settings, the latest status and check history. See the [Sprint 1 board](docs/spr
 
 ## Run locally
 
-Tested with Python 3.10, PostgreSQL 14, Node 22 and npm 10. Keep both servers
-on loopback. Login is not wired yet; setup provisions the operator account for
-the upcoming auth slice. Anyone with API access can change or delete all
-monitors. Use only lab data and keep credentials out of URLs.
+Use Python 3.10, PostgreSQL 14 and Node.js 24 LTS for local development. The
+frontend pins the Node major in `apps/frontend/.nvmrc`; use `npm ci` to install
+from its lockfile. Keep both servers on loopback. Login is not wired yet; setup
+provisions the operator account for the upcoming auth slice. Anyone with API
+access can change or delete all monitors. Use only lab data and keep credentials
+out of URLs.
 
 1. From a PostgreSQL administrator account, create a dedicated login and empty
    database. The password prompt keeps the password out of shell history.
@@ -45,6 +47,8 @@ monitors. Use only lab data and keep credentials out of URLs.
 
    ```sh
    cd apps/frontend
+   nvm install
+   nvm use
    npm ci
    npm run build
    npm start
