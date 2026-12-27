@@ -1,9 +1,14 @@
+x-backend: &backend
+  image: watchtower-api:local
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
 services:
   db:
     image: postgres:17
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:5432:5432"
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-watchtower}
       POSTGRES_USER: ${POSTGRES_USER:-watchtower_admin}
@@ -12,13 +17,149 @@ services:
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}
     volumes:
       - watchtower_postgres:/var/lib/postgresql/data
-      - ./deploy/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./containers/postgres/01-watchtower-app.sql:/docker-entrypoint-initdb.d/01-watchtower-app.sql:ro
+    networks: [data]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-watchtower_admin} -d ${POSTGRES_DB:-watchtower}"]
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
       interval: 5s
       timeout: 5s
       retries: 10
       start_period: 10s
+
+  migrate:
+    <<: *backend
+    build: ./apps/api
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    restart: "no"
+    environment: &db-env
+      DB_HOST: db
+      DB_PORT: "5432"
+      DB_NAME: ${POSTGRES_DB:-watchtower}
+      DB_USER: ${POSTGRES_APP_USER:-watchtower_app}
+      DB_PASSWORD: ${POSTGRES_APP_PASSWORD:?Set POSTGRES_APP_PASSWORD in .env}
+    networks: [data]
+    depends_on:
+      db:
+        condition: service_healthy
+
+  lab:
+    <<: *backend
+    command: ["python", "labs/http_target.py", "--port", "8000"]
+    restart: unless-stopped
+    networks:
+      edge:
+        aliases: [api]
+      data: {}
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/healthy', timeout=2).close()"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  api:
+    <<: *backend
+    command: ["uvicorn", "watchtower.main:app", "--host", "0.0.0.0", "--port", "8001"]
+    restart: unless-stopped
+    network_mode: "service:lab"
+    environment:
+      <<: *db-env
+      WT_SESSION_SECURE: ${WT_SESSION_SECURE:-true}
+      WT_TRUSTED_ORIGINS: ${WT_TRUSTED_ORIGINS:-http://127.0.0.1:8080}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    depends_on: &monitor-dependencies
+      migrate:
+        condition: service_completed_successfully
+      lab:
+        condition: service_healthy
+        restart: true
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8001/health/ready', timeout=4).close()"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  scheduler:
+    <<: *backend
+    command: ["python", "-m", "watchtower.scheduler", "--poll-seconds", "1"]
+    restart: unless-stopped
+    network_mode: "service:lab"
+    environment: *db-env
+    depends_on: *monitor-dependencies
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import sys; from pathlib import Path;
+          sys.exit(b'watchtower.scheduler' not in Path('/proc/1/cmdline').read_bytes().split(b'\0'))
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  notifications:
+    <<: *backend
+    command: ["python", "-m", "watchtower.notification_delivery", "--poll-seconds", "5"]
+    restart: unless-stopped
+    stop_grace_period: 30s
+    environment:
+      <<: *db-env
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+    networks: [data]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - >-
+          import sys; from pathlib import Path;
+          sys.exit(b'watchtower.notification_delivery' not in Path('/proc/1/cmdline').read_bytes().split(b'\0'))
+      interval: 15s
+      timeout: 3s
+      retries: 3
+
+  frontend:
+    build: ./apps/frontend
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    networks: [edge]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://127.0.0.1:8080/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  traefik:
+    image: traefik:v3.7
+    user: "10001:10001"
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    ports:
+      - "127.0.0.1:${WT_TRAEFIK_PORT:-8080}:8080"
+    volumes:
+      - ./containers/traefik:/etc/traefik:ro
+    networks: [edge]
+    depends_on:
+      api:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "traefik", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+networks:
+  edge:
+  data:
 
 volumes:
   watchtower_postgres:

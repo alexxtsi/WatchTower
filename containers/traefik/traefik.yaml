@@ -1,0 +1,12 @@
+entryPoints:
+  web:
+    address: ":8080"
+  health:
+    address: "127.0.0.1:8081"
+
+ping:
+  entryPoint: health
+
+providers:
+  file:
+    filename: /etc/traefik/routes.yaml
