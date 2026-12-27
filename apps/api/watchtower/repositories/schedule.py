@@ -38,7 +38,11 @@ class SqlScheduleRepository:
         eligible_at = func.coalesce(runs.c.started_at + LEASE, monitors.c.next_due_at)
         candidate = select(monitors).select_from(monitors.outerjoin(
             runs, (runs.c.monitor_id == monitors.c.id) & active
-        )).where(monitors.c.enabled, eligible_at <= func.now()).order_by(
+        )).where(
+            monitors.c.enabled,
+            monitors.c.next_due_at.is_not(None),
+            eligible_at <= func.now(),
+        ).order_by(
             eligible_at, monitors.c.id
         ).limit(1).with_for_update(of=monitors, skip_locked=True)
         with self.engine.begin() as db:
@@ -46,6 +50,8 @@ class SqlScheduleRepository:
             if row is None:
                 return None
             monitor = MonitorResponse(**row)
+            if not monitor.enabled or monitor.next_due_at is None:
+                return None
             now = db.scalar(select(func.now()))
             running = db.execute(select(runs).where(
                 runs.c.monitor_id == monitor.id, active
@@ -76,11 +82,19 @@ class SqlScheduleRepository:
 
     def finish(self, claim: Claim, result: MonitorCheckResponse | None) -> None:
         with self.engine.begin() as db:
-            url = db.scalar(select(monitors.c.url).where(
+            monitor_row = db.execute(select(monitors).where(
                 monitors.c.id == claim.monitor.id
-            ).with_for_update())
-            if url is None:
+            ).with_for_update()).mappings().first()
+            if monitor_row is None:
                 return
+            if not monitor_row["enabled"]:
+                db.execute(update(runs).where(
+                    runs.c.execution_id == claim.execution_id,
+                    runs.c.state == "running",
+                    runs.c.attempt == claim.attempt,
+                ).values(state="cancelled", finished_at=func.now()))
+                return
+            url = monitor_row["url"]
             # This conditional transition fences stale attempts and makes replay a no-op.
             changed = db.execute(update(runs).where(
                 runs.c.execution_id == claim.execution_id, runs.c.state == "running",

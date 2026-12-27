@@ -50,14 +50,39 @@
       <article>
         <div>
           <strong>{{ m.name }}</strong><small>{{ m.url }}</small>
-          <small>Every {{ m.interval_seconds }} s ·
-            @if (m.next_due_at) { Next due {{ m.next_due_at | date:'medium' }} }
-            @else { Not scheduled }
+          <small>Every {{ m.interval_seconds }} s</small>
+          <small>
+            Last check:
+            @if (m.last_checked_at) { {{ m.last_checked_at | date:'medium' }} }
+            @else { Never }
+          </small>
+          <small>
+            @if (!m.enabled) { Automatic monitoring suspended · Paused since {{ m.paused_at | date:'medium' }} }
+            @else if (isStale(m)) { Next scheduled check overdue: {{ m.next_due_at | date:'medium' }} }
+            @else if (m.next_due_at) { Next scheduled check: {{ m.next_due_at | date:'medium' }} }
+            @else { No scheduled check }
           </small>
         </div>
-        <b [class]="m.status">{{ m.status }}</b>
+        @if (!m.enabled) {
+          <b class="paused">Paused · monitoring suspended</b>
+        } @else if (isStale(m)) {
+          <b class="stale">Stale · check overdue</b>
+        } @else {
+          <b [class]="m.status">{{ m.status === 'pending' ? 'Pending' : m.status === 'up' ? 'Up' : 'Down' }}</b>
+        }
         <nav [attr.aria-label]="m.name">
-          <button [disabled]="busy" (click)="show(m, true)">Run Now</button>
+          @if (!m.enabled) {
+            <button [disabled]="busy || pauseBusy.has(m.id)" (click)="setPaused(m, false)">
+              {{ pauseBusy.has(m.id) ? 'Resuming…' : 'Resume' }}
+            </button>
+          } @else {
+            <button [disabled]="busy || pauseBusy.has(m.id)" (click)="setPaused(m, true)">
+              {{ pauseBusy.has(m.id) ? 'Pausing…' : 'Pause' }}
+            </button>
+          }
+          @if (m.enabled) {
+            <button [disabled]="busy" (click)="show(m, true)">Run Now</button>
+          }
           <button [disabled]="busy" (click)="show(m)">History</button>
           <button [disabled]="busy" (click)="edit(m)">Edit</button>
           <button [disabled]="busy" (click)="remove(m)">Delete</button>

@@ -16,6 +16,7 @@ monitors = Table(
     Column("status", String, nullable=False, default="pending"),
     Column("last_checked_at", DateTime(timezone=True)),
     Column("next_due_at", DateTime(timezone=True)),
+    Column("paused_at", DateTime(timezone=True)),
     Index("ix_monitor_due", "next_due_at", "id", postgresql_where=text("enabled")),
     CheckConstraint("length(trim(name)) > 0", name="monitor_name"),
     CheckConstraint("interval_seconds BETWEEN 10 AND 3600", name="monitor_interval"),

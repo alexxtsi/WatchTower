@@ -1,6 +1,6 @@
 import os
 from concurrent.futures import ThreadPoolExecutor
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 from threading import Barrier
 from unittest.mock import Mock
 from uuid import uuid4
@@ -16,7 +16,7 @@ from watchtower.models import checks, metadata, monitors, scheduled_executions a
 from watchtower.repositories.schedule import LEASE, SqlScheduleRepository
 from watchtower.repositories.sql import SqlMonitorRepository
 from watchtower.scheduler import run_one
-from watchtower.schemas import MonitorCreate
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate
 from watchtower.services import monitor_service
 from watchtower.services.monitor_service import MonitorService, check_target
 
@@ -143,6 +143,62 @@ def test_scheduled_and_manual_share_history_not_cadence(database, due, monkeypat
         execution = db.execute(select(runs).where(runs.c.execution_id == automatic.execution_id)).mappings().one()
         assert execution.state == "completed"
         assert execution.finished_at is not None
+
+
+def test_pause_persists_and_resume_starts_only_future_cadence(database, due):
+    repo = SqlMonitorRepository(database)
+    paused = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=False))
+
+    assert paused.paused_at is not None
+    assert paused.next_due_at is None
+    assert SqlScheduleRepository(database).claim() is None
+
+    persisted = repo.get_by_id(due[0])
+    assert persisted.enabled is False
+    assert persisted.status == "pending"
+
+    resumed = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=True))
+    assert resumed.paused_at is None
+    assert resumed.next_due_at is not None
+
+
+def test_pause_skips_due_work_after_restart(database, due):
+    repo = SqlMonitorRepository(database)
+    paused = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=False))
+
+    assert paused.paused_at is not None
+    assert paused.next_due_at is None
+    assert SqlScheduleRepository(database).claim() is None
+    assert repo.get_by_id(due[0]).status == "pending"
+
+
+def test_pause_cancels_running_claim_and_resume_starts_fresh(database, due):
+    repo = SqlMonitorRepository(database)
+    scheduler = SqlScheduleRepository(database)
+    claim = scheduler.claim()
+
+    paused = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=False))
+    assert paused.next_due_at is None
+    result = MonitorCheckResponse(
+        execution_id=claim.execution_id,
+        monitor_id=claim.monitor.id,
+        url=str(claim.monitor.url),
+        checked_at=datetime.now(timezone.utc),
+        healthy=True,
+        status_code=200,
+        elapsed_ms=1,
+        error=None,
+    )
+    scheduler.finish(claim, result)
+
+    with database.connect() as db:
+        assert db.scalar(select(runs.c.state)) == "cancelled"
+        assert db.scalar(select(checks.c.id)) is None
+
+    resumed = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=True))
+    assert resumed.paused_at is None
+    assert resumed.next_due_at is not None
+    assert scheduler.claim() is not None
 
 
 def test_disable_cancels_claim_and_reenable_starts_new_cadence(database, due):

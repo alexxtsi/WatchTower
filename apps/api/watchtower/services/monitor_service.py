@@ -11,6 +11,10 @@ class TargetNotAllowedError(Exception):
     pass
 
 
+class MonitorPausedError(Exception):
+    pass
+
+
 ALLOWED_TARGETS = {
     "http://127.0.0.1:8081/healthy",
     "http://127.0.0.1:8081/unavailable",
@@ -48,6 +52,8 @@ class MonitorService:
         monitor = self.get_monitor(monitor_id)
         if monitor is None:
             return None
+        if not monitor.enabled:
+            raise MonitorPausedError()
 
         observation = check_target(monitor, uuid4())
         return observation if self._repository.record(observation) else None

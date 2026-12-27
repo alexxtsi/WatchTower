@@ -119,6 +119,8 @@ The auth contract is:
   `{"username":"operator","csrf_token":"..."}` and sets the HttpOnly cookie.
 - `GET /api/v1/auth/session` — returns the same username/CSRF shape; 401 means no valid session.
 - `POST /api/v1/auth/logout` — requires `X-CSRF-Token`; revokes only the current session.
+- `PUT /api/v1/monitors/{id}` — use `enabled=false` to pause and `enabled=true` to resume.
+  A paused Run Now request returns `409`.
 
 Sessions expire 24 hours after creation or 60 minutes after last activity,
 whichever comes first. Invalid or missing sessions return 401; failed CSRF
@@ -208,7 +210,7 @@ configured for a **disposable test database**, run the following checks.
 ```sh
 python -m alembic upgrade head
 python -m alembic check
-WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/integration/test_scheduler.py
+WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/unit/test_pause_repository.py tests/integration/test_scheduler.py
 WT_TEST_POSTGRES=1 python -m pytest -q
 curl -f http://127.0.0.1:8000/health/live
 curl -f http://127.0.0.1:8000/health/ready
@@ -219,6 +221,26 @@ Without `WT_TEST_POSTGRES=1`, pytest skips the live database test. The API
 still reads connection settings at import. To simulate an outage safely,
 start a separate Uvicorn process with an unused DB port. Readiness should
 return 503 while liveness returns 200.
+
+## Pause and resume monitors (WT-203)
+
+Pause is a persisted monitor state, exposed by `enabled=false` and `paused_at`.
+Pause and resume use the existing authenticated `PUT /api/v1/monitors/{id}` action
+and require the `X-CSRF-Token` header.
+
+- Paused monitors have no `next_due_at` and the scheduler does not claim them.
+  A paused Run Now request returns `409 Monitor is paused`.
+- The existing `status` remains the latest check result (`pending`, `up` or `down`)
+  and is not changed to unhealthy by pausing. The UI prioritizes `Paused` over
+  that status so pause is distinguishable from an unhealthy result.
+- A stale monitor is one that is active but has not checked recently; it is
+  determined from `last_checked_at` and is not the same as paused. WT-203 does
+  not require stale thresholds and does not invent a stale status for paused
+  monitors.
+- Resume sets `paused_at` to null and creates a fresh due time one interval
+  after resume. It does not replay missed slots.
+- Pausing after an in-flight claim cancels that claim or prevents its result
+  from being persisted. Concurrent resume starts a future cadence only.
 
 ## Run the scheduler (WT-202)
 
@@ -258,6 +280,23 @@ work before exit. Uvicorn does not start a scheduler.
   Monitor responses add `next_due_at`; history adds `scheduled_at` (null for
   manual checks). Reload the dashboard to refresh due times, or click History
   for the latest results.
+
+### Frontend pause, resume and stale states
+
+The dashboard refreshes monitor status automatically while authenticated. Use
+Pause and Resume in the monitor row; each request is sent once and requires the
+existing CSRF header. Paused monitors show no next due time and do not expose a
+Run Now action. Stale active monitors show `Stale · check overdue` whenever the
+backend's `next_due_at` timestamp is already behind the browser clock. Last-check
+timestamps come directly from `last_checked_at`.
+
+Manual browser verification:
+
+1. Pause an active monitor and confirm `Paused` and `Automatic monitoring suspended`.
+2. Wait past the interval and confirm no history entry or status change occurs.
+3. Resume and confirm a new next due time appears; no missed catch-up check runs.
+4. Let an active monitor’s due time pass without a scheduler and confirm `Stale`.
+5. Run Now, then confirm history, last check and status refresh without reloading.
 
 ## Deploy the API on RKE2
 

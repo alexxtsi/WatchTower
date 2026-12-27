@@ -33,6 +33,7 @@ class MonitorResponse(MonitorCreate):
     status: Literal["pending", "up", "down"] = "pending"
     last_checked_at: datetime | None = None
     next_due_at: datetime | None = None
+    paused_at: datetime | None = None
 
 
 class MonitorCheckResponse(BaseModel):

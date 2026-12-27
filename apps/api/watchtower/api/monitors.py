@@ -4,7 +4,11 @@ from fastapi import APIRouter, Depends, HTTPException, Query
 
 from watchtower.dependencies import get_current_session, get_monitor_service, require_csrf
 from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
-from watchtower.services.monitor_service import MonitorService, TargetNotAllowedError
+from watchtower.services.monitor_service import (
+    MonitorPausedError,
+    MonitorService,
+    TargetNotAllowedError,
+)
 
 
 router = APIRouter(prefix="/api/v1/monitors", tags=["Monitors"])
@@ -62,6 +66,8 @@ def run_monitor_check(
 ) -> MonitorCheckResponse:
     try:
         result = service.run_check(monitor_id)
+    except MonitorPausedError as exc:
+        raise HTTPException(status_code=409, detail="Monitor is paused") from exc
     except TargetNotAllowedError as exc:
         raise HTTPException(status_code=403, detail="Monitoring target is not allowed") from exc
     if result is None:

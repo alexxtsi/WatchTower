@@ -15,8 +15,13 @@ class InMemoryMonitorRepository(MonitorRepository):
     def create(self, monitor: MonitorCreate) -> MonitorResponse:
         with self._lock:
             item = MonitorResponse(id=self._next_id, **monitor.model_dump())
+            now = datetime.now(timezone.utc)
             if item.enabled:
-                item.next_due_at = datetime.now(timezone.utc) + timedelta(seconds=item.interval_seconds)
+                item.next_due_at = now + timedelta(seconds=item.interval_seconds)
+                item.paused_at = None
+            else:
+                item.next_due_at = None
+                item.paused_at = now
             self._monitors[item.id] = item
             self._next_id += 1
             return item.model_copy()
@@ -36,11 +41,17 @@ class InMemoryMonitorRepository(MonitorRepository):
             if old is None:
                 return None
             item = MonitorResponse(id=monitor_id, **monitor.model_dump())
-            if item.enabled:
-                if old.enabled and old.interval_seconds == item.interval_seconds and old.url == item.url:
-                    item.next_due_at = old.next_due_at
-                else:
-                    item.next_due_at = datetime.now(timezone.utc) + timedelta(seconds=item.interval_seconds)
+            now = datetime.now(timezone.utc)
+            if not item.enabled:
+                item.next_due_at = None
+                item.paused_at = now if old.enabled else old.paused_at
+            elif not old.enabled:
+                item.paused_at = None
+                item.next_due_at = now + timedelta(seconds=item.interval_seconds)
+            elif old.interval_seconds == item.interval_seconds and old.url == item.url:
+                item.next_due_at = old.next_due_at
+            else:
+                item.next_due_at = now + timedelta(seconds=item.interval_seconds)
             if old.url == item.url:
                 item.status, item.last_checked_at = old.status, old.last_checked_at
             self._monitors[monitor_id] = item

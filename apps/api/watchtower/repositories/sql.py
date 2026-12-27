@@ -39,10 +39,17 @@ class SqlMonitorRepository(MonitorRepository):
             values = monitor.model_dump(mode="json")
             if old["url"] != values["url"]:
                 values.update(status="pending", last_checked_at=None)
-            if any(old[key] != values[key] for key in ("enabled", "interval_seconds", "url")):
-                values["next_due_at"] = (
-                    func.now() + timedelta(seconds=monitor.interval_seconds) if monitor.enabled else None
-                )
+            if not monitor.enabled:
+                if old["enabled"]:
+                    values["paused_at"] = func.now()
+                values["next_due_at"] = None
+            else:
+                if not old["enabled"]:
+                    values["paused_at"] = None
+                    values["next_due_at"] = func.now() + timedelta(seconds=monitor.interval_seconds)
+                elif any(old[key] != values[key] for key in ("interval_seconds", "url")):
+                    values["next_due_at"] = func.now() + timedelta(seconds=monitor.interval_seconds)
+            if not monitor.enabled:
                 db.execute(update(scheduled_executions).where(
                     scheduled_executions.c.monitor_id == monitor_id,
                     scheduled_executions.c.state == "running",
