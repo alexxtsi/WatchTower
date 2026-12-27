@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
-from watchtower.api import auth, health, monitors
+from watchtower.api import auth, health, incidents, monitors
 from watchtower.repositories.base import MonitorRepository
 from watchtower.database import engine
 from watchtower.repositories.auth import SqlAuthRepository
@@ -34,6 +34,7 @@ def create_app(
     app.include_router(health.router)
     app.include_router(auth.router)
     app.include_router(monitors.router)
+    app.include_router(incidents.router)
 
     return app
 

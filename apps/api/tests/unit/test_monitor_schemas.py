@@ -108,6 +108,26 @@ def test_interval_type_conversion():
     assert isinstance(monitor.interval_seconds, int)
 
 
+@pytest.mark.parametrize("threshold", [1, 3, 100])
+def test_valid_failure_thresholds(threshold):
+    monitor = MonitorCreate(
+        name="Lab",
+        url="https://google.com",
+        failure_threshold=threshold,
+    )
+    assert monitor.failure_threshold == threshold
+
+
+@pytest.mark.parametrize("threshold", [0, 101])
+def test_invalid_failure_thresholds(threshold):
+    with pytest.raises(ValidationError):
+        MonitorCreate(
+            name="Lab",
+            url="https://google.com",
+            failure_threshold=threshold,
+        )
+
+
 def test_default_schema_values():
     monitor = MonitorCreate(
         name="Google",
@@ -116,3 +136,4 @@ def test_default_schema_values():
 
     assert monitor.interval_seconds == 60
     assert monitor.enabled is True
+    assert monitor.failure_threshold == 3

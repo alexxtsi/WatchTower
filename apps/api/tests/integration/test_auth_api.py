@@ -71,6 +71,12 @@ def test_invalid_credentials_return_401(client):
     assert response.status_code == 401
 
 
+def test_incident_endpoints_require_session(client):
+    assert client.get("/api/v1/incidents").status_code == 401
+    assert client.get("/api/v1/incidents/active").status_code == 401
+    assert client.get("/api/v1/incidents/history").status_code == 401
+
+
 def test_missing_session_returns_401(client):
     assert client.get("/api/v1/auth/session").status_code == 401
     assert client.get("/api/v1/monitors").status_code == 401
