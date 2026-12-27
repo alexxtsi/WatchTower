@@ -30,6 +30,8 @@ class Dashboard {
   history: Observation[] = [];
   busy = false;
   error = '';
+  readonly pauseBusy = new Set<number>();
+  private refreshTimer?: ReturnType<typeof setInterval>;
 
   constructor() {
     void this.initialize();
@@ -46,6 +48,7 @@ class Dashboard {
       this.username = session.username;
       this.authState = 'signed-in';
       this.monitors = await this.api.getMonitors();
+      this.startMonitorRefresh();
     } catch (error) {
       if (this.authState === 'checking') {
         this.authState = 'signed-out';
@@ -72,6 +75,7 @@ class Dashboard {
       this.username = session.username;
       this.authState = 'signed-in';
       this.loginUsername = '';
+      this.startMonitorRefresh();
     } catch (error) {
       this.error = error instanceof ApiError && error.status === 401
         ? 'Invalid username or password.'
@@ -94,6 +98,7 @@ class Dashboard {
   logout() {
     this.perform(async () => {
       await this.api.logout();
+      this.stopMonitorRefresh();
       this.api.clearSession();
       this.authState = 'signed-out';
       this.username = '';
@@ -138,6 +143,20 @@ class Dashboard {
     });
   }
 
+  setPaused(m: Monitor, paused: boolean) {
+    if (this.pauseBusy.has(m.id)) return;
+    this.pauseBusy.add(m.id);
+    this.perform(async () => {
+      const updated = await this.api.updateMonitor(m.id, {
+        name: m.name,
+        url: m.url,
+        interval_seconds: m.interval_seconds,
+        enabled: !paused,
+      });
+      this.monitors = this.monitors.map(item => item.id === m.id ? updated : item);
+    }).finally(() => this.pauseBusy.delete(m.id));
+  }
+
   remove(m: Monitor) {
     if (!confirm('Delete ' + m.name + ' and its check history?')) return;
     this.perform(async () => {
@@ -159,8 +178,35 @@ class Dashboard {
     });
   }
 
+  private startMonitorRefresh() {
+    this.stopMonitorRefresh();
+    this.refreshTimer = setInterval(() => {
+      if (this.authState !== 'signed-in') return;
+      void this.api.getMonitors()
+        .then(monitors => { this.monitors = monitors; })
+        .catch(error => {
+          if (error instanceof ApiError && error.status === 401) {
+            this.handleRequestError(error);
+          }
+        });
+    }, 5000);
+  }
+
+  private stopMonitorRefresh() {
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+      this.refreshTimer = undefined;
+    }
+  }
+
+  isStale(m: Monitor): boolean {
+    if (!m.enabled || m.paused_at || !m.next_due_at) return false;
+    return Date.parse(m.next_due_at) < Date.now();
+  }
+
   private handleRequestError(error: unknown) {
     if (error instanceof ApiError && error.status === 401) {
+      this.stopMonitorRefresh();
       this.authState = 'signed-out';
       this.api.clearSession();
       this.username = '';
