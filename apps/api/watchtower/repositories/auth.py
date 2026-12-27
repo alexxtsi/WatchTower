@@ -53,16 +53,21 @@ class SqlAuthRepository:
             db.execute(stmt)
 
     def get_session(self, token_digest: bytes, now: datetime) -> dict[str, Any] | None:
-        match = (
-            (auth_sessions.c.token_digest == token_digest)
-            & (auth_sessions.c.expires_at > now)
-            & (auth_sessions.c.last_activity_at + INACTIVITY_TIMEOUT > now)
-        )
         with self.engine.begin() as db:
             row = db.execute(
-                select(auth_sessions).where(match)
+                select(auth_sessions)
+                .where(auth_sessions.c.token_digest == token_digest)
+                .with_for_update()
             ).mappings().first()
             if row is None:
+                return None
+            if (
+                row["expires_at"] <= now
+                or row["last_activity_at"] + INACTIVITY_TIMEOUT <= now
+            ):
+                db.execute(delete(auth_sessions).where(
+                    auth_sessions.c.token_digest == token_digest
+                ))
                 return None
             db.execute(
                 update(auth_sessions)

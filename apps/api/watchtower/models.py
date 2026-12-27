@@ -1,6 +1,6 @@
 from sqlalchemy import (
     Boolean, CheckConstraint, Column, Uuid, DateTime, Float, ForeignKey, Index, Integer,
-    LargeBinary, MetaData, String, Table,
+    LargeBinary, MetaData, String, Table, UniqueConstraint, text,
 )
 
 
@@ -15,6 +15,8 @@ monitors = Table(
     Column("enabled", Boolean, nullable=False),
     Column("status", String, nullable=False, default="pending"),
     Column("last_checked_at", DateTime(timezone=True)),
+    Column("next_due_at", DateTime(timezone=True)),
+    Index("ix_monitor_due", "next_due_at", "id", postgresql_where=text("enabled")),
     CheckConstraint("length(trim(name)) > 0", name="monitor_name"),
     CheckConstraint("interval_seconds BETWEEN 10 AND 3600", name="monitor_interval"),
     CheckConstraint("status IN ('pending', 'up', 'down')", name="monitor_status"),
@@ -32,6 +34,22 @@ checks = Table(
     Column("error", String),
     CheckConstraint("elapsed_ms >= 0", name="check_duration"),
     Index("ix_monitor_history", "monitor_id", "checked_at", "id"),
+)
+scheduled_executions = Table(
+    "scheduled_executions", metadata,
+    Column("execution_id", Uuid, primary_key=True),
+    Column("monitor_id", ForeignKey("monitors.id", ondelete="CASCADE"), nullable=False),
+    Column("scheduled_at", DateTime(timezone=True), nullable=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("finished_at", DateTime(timezone=True)),
+    Column("attempt", Integer, nullable=False),
+    Column("state", String, nullable=False),
+    UniqueConstraint("monitor_id", "scheduled_at", name="uq_monitor_slot"),
+    Index("ix_monitor_running", "monitor_id", unique=True,
+          postgresql_where=text("state = 'running'")),
+    CheckConstraint("state IN ('running', 'completed', 'failed', 'cancelled', 'interrupted')",
+                    name="scheduled_state"),
+    CheckConstraint("attempt >= 1", name="scheduled_attempt"),
 )
 users = Table(
     "users", metadata,

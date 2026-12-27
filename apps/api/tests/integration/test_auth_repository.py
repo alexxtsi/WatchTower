@@ -82,14 +82,16 @@ def test_session_lookup_before_expiry(repository, operator):
     ) == user_id
 
 
-def test_session_lookup_at_inactivity_timeout_returns_none(repository, operator):
+def test_inactivity_expiry_revokes_only_current_session(repository, operator):
     _, _, user_id = operator
     created_at = datetime.now(timezone.utc)
-    token_digest = store_test_session(repository, user_id, created_at)
+    expired_digest = store_test_session(repository, user_id, created_at)
+    other_created = created_at + timedelta(minutes=60)
+    other_digest = store_test_session(repository, user_id, other_created)
+    now = created_at + timedelta(minutes=60)
 
-    assert repository.get_session_user_id(
-        token_digest, created_at + timedelta(minutes=60)
-    ) is None
+    assert repository.get_session_user_id(expired_digest, now) is None
+    assert repository.get_session_user_id(other_digest, now) == user_id
 
 
 def test_session_lookup_at_absolute_expiry_returns_none(repository, operator):

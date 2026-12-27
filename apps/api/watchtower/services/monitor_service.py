@@ -1,4 +1,5 @@
 from datetime import datetime, timezone
+from uuid import UUID, uuid4
 
 from watchtower.checkers.http import check_http
 from watchtower.checkers.tcp import check_tcp
@@ -48,24 +49,24 @@ class MonitorService:
         if monitor is None:
             return None
 
-        url = str(monitor.url)
-        if url not in ALLOWED_TARGETS:
-            raise TargetNotAllowedError()
-
-        if monitor.url.scheme == "tcp":
-            result = check_tcp(monitor.url.host, monitor.url.port)
-            status_code = None
-        else:
-            result = check_http(url)
-            status_code = result.status_code
-
-        observation = MonitorCheckResponse(
-            monitor_id=monitor_id,
-            url=url,
-            checked_at=datetime.now(timezone.utc),
-            healthy=result.healthy,
-            status_code=status_code,
-            elapsed_ms=result.elapsed_ms,
-            error=result.error,
-        )
+        observation = check_target(monitor, uuid4())
         return observation if self._repository.record(observation) else None
+
+
+def check_target(monitor: MonitorResponse, execution_id: UUID) -> MonitorCheckResponse:
+    url = str(monitor.url)
+    if url not in ALLOWED_TARGETS:
+        raise TargetNotAllowedError()
+
+    if monitor.url.scheme == "tcp":
+        result = check_tcp(monitor.url.host, monitor.url.port)
+        status_code = None
+    else:
+        result = check_http(url)
+        status_code = result.status_code
+
+    return MonitorCheckResponse(
+        execution_id=execution_id, monitor_id=monitor.id, url=url,
+        checked_at=datetime.now(timezone.utc), healthy=result.healthy,
+        status_code=status_code, elapsed_ms=result.elapsed_ms, error=result.error,
+    )

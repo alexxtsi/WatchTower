@@ -91,8 +91,8 @@ def session(
 def logout(
     request: Request,
     response: Response,
-    csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")],
     service: Annotated[AuthService, Depends(get_auth_service)],
+    csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict[str, str]:
     config = get_auth_config()
     token = request.cookies.get(config.session_cookie_name)

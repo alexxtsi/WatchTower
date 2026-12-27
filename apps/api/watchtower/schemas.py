@@ -32,9 +32,11 @@ class MonitorResponse(MonitorCreate):
     id: int
     status: Literal["pending", "up", "down"] = "pending"
     last_checked_at: datetime | None = None
+    next_due_at: datetime | None = None
 
 
 class MonitorCheckResponse(BaseModel):
+    scheduled_at: datetime | None = None
     execution_id: UUID = Field(default_factory=uuid4)
     monitor_id: int
     url: str

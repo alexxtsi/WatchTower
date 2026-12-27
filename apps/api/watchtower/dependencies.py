@@ -1,7 +1,8 @@
 from datetime import datetime, timezone
 import hmac
+from typing import Annotated
 
-from fastapi import Header, HTTPException, Request
+from fastapi import Depends, Header, HTTPException, Request
 from watchtower.config import get_auth_config
 from watchtower.services.auth_service import AuthService
 from watchtower.services.monitor_service import MonitorService
@@ -30,9 +31,8 @@ def get_current_session(request: Request) -> dict:
 
 
 def require_csrf(
-    request: Request,
-    current_session: dict,
-    x_csrf_token: str | None = Header(default=None, alias="X-CSRF-Token"),
+    current_session: Annotated[dict, Depends(get_current_session)],
+    x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict:
     if not x_csrf_token:
         raise HTTPException(status_code=403, detail="CSRF validation failed")

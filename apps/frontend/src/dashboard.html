@@ -26,7 +26,7 @@
     <header class="app-header">
       <div>
         <h1>WatchTower</h1>
-        <p>Manual checks · Local lab</p>
+        <p>Monitor checks · Local lab</p>
       </div>
       <div class="account">
         <span>Signed in as {{ username }}</span>
@@ -48,7 +48,13 @@
     </form>
     @for (m of monitors; track m.id) {
       <article>
-        <div><strong>{{ m.name }}</strong><small>{{ m.url }}</small></div>
+        <div>
+          <strong>{{ m.name }}</strong><small>{{ m.url }}</small>
+          <small>Every {{ m.interval_seconds }} s ·
+            @if (m.next_due_at) { Next due {{ m.next_due_at | date:'medium' }} }
+            @else { Not scheduled }
+          </small>
+        </div>
         <b [class]="m.status">{{ m.status }}</b>
         <nav [attr.aria-label]="m.name">
           <button [disabled]="busy" (click)="show(m, true)">Run Now</button>
@@ -64,6 +70,7 @@
             @for (r of history; track r.execution_id) {
               <li>
                 <strong>{{ r.healthy ? 'Up' : 'Down' }}</strong>
+                @if (r.scheduled_at) { Scheduled {{ r.scheduled_at | date:'medium' }} · }
                 @if (r.status_code) { HTTP {{ r.status_code }} }
                 {{ r.error }} · {{ r.elapsed_ms }} ms · {{ r.checked_at | date:'medium' }}
                 <small>{{ r.url }}</small>

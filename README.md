@@ -193,8 +193,8 @@ from `{"name":"Lab","url":"tcp://127.0.0.1:8081"}`. GET, PUT (full replacement)
 and DELETE operate on `/{id}`. POST `/{id}/check` starts a new execution on
 each request. A unique execution UUID identifies its single persisted result.
 GET `/{id}/history?limit=20` returns 1–100 results at most. Timestamps use UTC.
-The interval (10–3600 seconds) and enabled flag are stored for future scheduling.
-Checks run only on demand.
+Enabled monitors run automatically at their configured interval (10–3600 seconds)
+when the separate scheduler is running. Run Now remains available independently.
 
 The API accepts HTTP, HTTPS and TCP settings. Only the exact normalized lab
 targets above can run. Redirects are disabled. A blocked target returns 403
@@ -208,6 +208,7 @@ configured for a **disposable test database**, run the following checks.
 ```sh
 python -m alembic upgrade head
 python -m alembic check
+WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/integration/test_scheduler.py
 WT_TEST_POSTGRES=1 python -m pytest -q
 curl -f http://127.0.0.1:8000/health/live
 curl -f http://127.0.0.1:8000/health/ready
@@ -218,6 +219,45 @@ Without `WT_TEST_POSTGRES=1`, pytest skips the live database test. The API
 still reads connection settings at import. To simulate an outage safely,
 start a separate Uvicorn process with an unused DB port. Readiness should
 return 503 while liveness returns 200.
+
+## Run the scheduler (WT-202)
+
+Use the same PostgreSQL configuration as the API. From `apps/api`, with the
+API virtual environment active, apply the migration before restarting the API
+and starting any schedulers:
+
+```sh
+python -m alembic upgrade head
+python -m alembic check
+python -m watchtower.scheduler --poll-seconds 1
+```
+
+Each process runs one check at a time and polls when idle. Run the lab fixture
+on the scheduler's loopback interface; the same exact target allowlist and
+HTTP/TCP timeouts apply as for Run Now. Ctrl-C or SIGTERM finishes in-flight
+work before exit. Uvicorn does not start a scheduler.
+
+* **Cadence:** New, migrated and re-enabled monitors first run one interval
+  later. Changing the interval or URL starts a fresh cadence. A name edit or
+  Run Now leaves the next slot alone. Disabled monitors have no next due time.
+* **Catch-up:** The worker claims the latest due slot and advances by one
+  interval from that slot, not from completion. For a one-minute monitor due
+  at 10:00 and restarted at 10:03:20 UTC, it runs 10:03, skips 10:00–10:02
+  without creating history for them, and is next due at 10:04.
+* **Recovery:** PostgreSQL permits one running slot per monitor. Claiming
+  commits before network I/O. After 60 seconds without completion another
+  worker can retry once with the same execution UUID. If the second claim
+  also times out, the slot becomes `interrupted` and regular scheduling resumes.
+  A retry may contact the target twice; only the current attempt can commit a
+  result. Disabling or retargeting a monitor, or changing its interval,
+  cancels the outstanding claim; an already-started request cannot be recalled.
+* **Results:** A completed check, including an unhealthy response or timeout,
+  appears in ordinary history. A blocked target or checker exception marks
+  the execution `failed` without inventing a target observation. Inspect
+  `scheduled_executions` for slot time, latest attempt start, finish and state.
+  Monitor responses add `next_due_at`; history adds `scheduled_at` (null for
+  manual checks). Reload the dashboard to refresh due times, or click History
+  for the latest results.
 
 ## Deploy the API on RKE2
 

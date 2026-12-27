@@ -5,9 +5,11 @@ export interface Monitor {
   interval_seconds: number;
   enabled: boolean;
   status: string;
+  next_due_at: string | null;
 }
 
 export interface Observation {
+  scheduled_at: string | null;
   execution_id: string;
   url: string;
   checked_at: string;
@@ -64,11 +66,11 @@ export class WatchTowerApi {
     return this.request<Monitor[]>(this.monitorsUrl);
   }
 
-  createMonitor(monitor: Omit<Monitor, 'id' | 'status'>): Promise<Monitor> {
+  createMonitor(monitor: Omit<Monitor, 'id' | 'status' | 'next_due_at'>): Promise<Monitor> {
     return this.request<Monitor>(this.monitorsUrl, 'POST', monitor, true);
   }
 
-  updateMonitor(id: number, monitor: Omit<Monitor, 'id' | 'status'>): Promise<Monitor> {
+  updateMonitor(id: number, monitor: Omit<Monitor, 'id' | 'status' | 'next_due_at'>): Promise<Monitor> {
     return this.request<Monitor>(`${this.monitorsUrl}/${id}`, 'PUT', monitor, true);
   }
 

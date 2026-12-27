@@ -8,6 +8,7 @@ from sqlalchemy.exc import IntegrityError
 from watchtower.checkers.http import HttpCheckResult
 from watchtower.checkers.tcp import TcpCheckResult
 from watchtower.database import engine
+from watchtower.dependencies import get_current_session, require_csrf
 from watchtower.main import create_app
 from watchtower.repositories.sql import SqlMonitorRepository
 from watchtower.schemas import MonitorCheckResponse
@@ -75,14 +76,21 @@ def test_denied_target(client, checkers, url):
 @pytest.mark.skipif(os.getenv("WT_TEST_POSTGRES") != "1", reason="needs migrated test database")
 def test_postgres_persistence_and_constraints(checkers):
     repo = SqlMonitorRepository(engine)
-    with TestClient(create_app()) as client:
+    app = create_app()
+    test_session = {"username": "test-operator", "csrf_token": "test-csrf", "session_token": "test-session"}
+    app.dependency_overrides[get_current_session] = lambda: test_session
+    app.dependency_overrides[require_csrf] = lambda: test_session
+    with TestClient(app) as client:
         item = client.post(BASE, json={"name": "Test", "url": TCP}).json()
         path = f"{BASE}/{item['id']}"
         try:
             result = client.post(path + "/check").json()
             with pytest.raises(IntegrityError):
                 repo.record(MonitorCheckResponse(**result))
-            with TestClient(create_app()) as fresh:
+            fresh_app = create_app()
+            fresh_app.dependency_overrides[get_current_session] = lambda: test_session
+            fresh_app.dependency_overrides[require_csrf] = lambda: test_session
+            with TestClient(fresh_app) as fresh:
                 assert fresh.get(path + "/history").json() == [result]
                 assert fresh.get(path).json()["last_checked_at"] == result["checked_at"]
                 assert fresh.put(path, json={"name": "Edit", "url": HTTP}).json()["status"] == "pending"

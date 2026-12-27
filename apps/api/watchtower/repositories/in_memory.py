@@ -1,3 +1,4 @@
+from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from watchtower.repositories.base import MonitorRepository
@@ -14,6 +15,8 @@ class InMemoryMonitorRepository(MonitorRepository):
     def create(self, monitor: MonitorCreate) -> MonitorResponse:
         with self._lock:
             item = MonitorResponse(id=self._next_id, **monitor.model_dump())
+            if item.enabled:
+                item.next_due_at = datetime.now(timezone.utc) + timedelta(seconds=item.interval_seconds)
             self._monitors[item.id] = item
             self._next_id += 1
             return item.model_copy()
@@ -33,6 +36,11 @@ class InMemoryMonitorRepository(MonitorRepository):
             if old is None:
                 return None
             item = MonitorResponse(id=monitor_id, **monitor.model_dump())
+            if item.enabled:
+                if old.enabled and old.interval_seconds == item.interval_seconds and old.url == item.url:
+                    item.next_due_at = old.next_due_at
+                else:
+                    item.next_due_at = datetime.now(timezone.utc) + timedelta(seconds=item.interval_seconds)
             if old.url == item.url:
                 item.status, item.last_checked_at = old.status, old.last_checked_at
             self._monitors[monitor_id] = item
