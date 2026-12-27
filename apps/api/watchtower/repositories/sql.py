@@ -1,12 +1,14 @@
 from datetime import timedelta
 
 from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Connection, Engine
 
 from watchtower.models import (
     checks,
     incident_failures,
     incidents,
+    notification_deliveries,
     monitors,
     scheduled_executions,
 )
@@ -87,6 +89,26 @@ class SqlMonitorRepository(MonitorRepository):
             return [MonitorCheckResponse(**row) for row in db.execute(stmt).mappings()]
 
 
+def create_notification(
+    db: Connection,
+    incident_id: int,
+    monitor_id: int,
+    event: str,
+    message: str,
+) -> None:
+    transition_key = f"{event}:{incident_id}"
+    db.execute(pg_insert(notification_deliveries).values(
+        transition_key=transition_key,
+        incident_id=incident_id,
+        monitor_id=monitor_id,
+        event=event,
+        message=message,
+        status="pending",
+        attempt_count=0,
+        created_at=func.now(),
+    ).on_conflict_do_nothing(index_elements=["transition_key"]))
+
+
 def record_observation(db: Connection, current_url: str, result: MonitorCheckResponse) -> None:
     """Caller holds the monitor row lock for this transaction."""
     duplicate = db.scalar(select(checks.c.id).where(
@@ -149,6 +171,13 @@ def evaluate_incident(db: Connection, result: MonitorCheckResponse) -> None:
                 recovered_at=result.checked_at,
                 recovery_execution_id=result.execution_id,
             ))
+            create_notification(
+                db,
+                incident_id=active["id"],
+                monitor_id=result.monitor_id,
+                event="incident_resolved",
+                message=f"Incident resolved for monitor {monitor['name']}",
+            )
         return
 
     if is_latest:
@@ -170,6 +199,13 @@ def evaluate_incident(db: Connection, result: MonitorCheckResponse) -> None:
                 incidents.c.monitor_id == result.monitor_id,
                 incidents.c.status == "active",
             )
+        )
+        create_notification(
+            db,
+            incident_id=incident_id,
+            monitor_id=result.monitor_id,
+            event="incident_opened",
+            message=f"Incident opened for monitor {monitor['name']}: {result.error or 'check failed'}",
         )
         for row in newest[:consecutive]:
             existing = db.scalar(select(incident_failures.c.execution_id).where(

@@ -36,6 +36,25 @@ export interface Incident {
   duration_seconds: number | null;
 }
 
+export interface NotificationDelivery {
+  id: number;
+  incident_id: number | null;
+  monitor_id: number | null;
+  monitor_name: string | null;
+  event: 'incident_opened' | 'incident_resolved' | 'test';
+  status: 'pending' | 'sent' | 'failed';
+  attempt_count: number;
+  created_at: string;
+  sent_at: string | null;
+  last_attempt_at: string | null;
+  sanitized_error: string | null;
+}
+
+export interface NotificationSummary {
+  configured: boolean;
+  notifications: NotificationDelivery[];
+}
+
 export interface IncidentSummary {
   active_count: number;
   incidents: Incident[];
@@ -51,6 +70,7 @@ export class WatchTowerApi {
   private readonly monitorsUrl = '/api/v1/monitors';
   private readonly authUrl = '/api/v1/auth';
   private readonly incidentsUrl = '/api/v1/incidents';
+  private readonly notificationsUrl = '/api/v1/notifications';
   private csrfToken: string | null = null;
 
   async currentSession(): Promise<{ username: string; csrfToken: string } | null> {
@@ -115,6 +135,14 @@ export class WatchTowerApi {
 
   activeIncidents(): Promise<Incident[]> {
     return this.request<Incident[]>(`${this.incidentsUrl}/active`);
+  }
+
+  notificationHistory(): Promise<NotificationSummary> {
+    return this.request<NotificationSummary>(this.notificationsUrl);
+  }
+
+  sendTestNotification(): Promise<NotificationDelivery> {
+    return this.request<NotificationDelivery>(`${this.notificationsUrl}/test`, 'POST', undefined, true);
   }
 
   incidentHistory(): Promise<Incident[]> {

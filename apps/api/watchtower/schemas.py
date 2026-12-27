@@ -52,6 +52,20 @@ class IncidentResponse(BaseModel):
     duration_seconds: float | None = None
 
 
+class NotificationResponse(BaseModel):
+    id: int
+    incident_id: int | None = None
+    monitor_id: int | None = None
+    monitor_name: str | None = None
+    event: Literal["incident_opened", "incident_resolved", "test"]
+    status: Literal["pending", "sent", "failed"]
+    attempt_count: int
+    created_at: datetime
+    sent_at: datetime | None = None
+    last_attempt_at: datetime | None = None
+    sanitized_error: str | None = None
+
+
 class MonitorCheckResponse(BaseModel):
     scheduled_at: datetime | None = None
     execution_id: UUID = Field(default_factory=uuid4)
