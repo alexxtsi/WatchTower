@@ -1,6 +1,6 @@
 from sqlalchemy import (
-    Boolean, CheckConstraint, Column, Uuid, DateTime, Float, ForeignKey, Index, Integer, MetaData,
-    String, Table,
+    Boolean, CheckConstraint, Column, Uuid, DateTime, Float, ForeignKey, Index, Integer,
+    LargeBinary, MetaData, String, Table,
 )
 
 
@@ -32,4 +32,22 @@ checks = Table(
     Column("error", String),
     CheckConstraint("elapsed_ms >= 0", name="check_duration"),
     Index("ix_monitor_history", "monitor_id", "checked_at", "id"),
+)
+users = Table(
+    "users", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("username", String, nullable=False, unique=True),
+    Column("password_hash", String, nullable=False),
+    CheckConstraint("username ~ '[^[:space:]]'", name="user_username_not_blank"),
+)
+auth_sessions = Table(
+    "auth_sessions", metadata,
+    Column("token_digest", LargeBinary(32), primary_key=True, nullable=False),
+    Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_activity_at", DateTime(timezone=True), nullable=False),
+    Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("csrf_token", String(64), nullable=True),
+    CheckConstraint("expires_at > created_at", name="auth_session_expiry"),
+    CheckConstraint("octet_length(token_digest) = 32", name="auth_session_digest_length"),
 )
