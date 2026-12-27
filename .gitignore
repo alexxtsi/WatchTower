@@ -48,3 +48,6 @@ crash.log
 # Operating systems
 .DS_Store
 Thumbs.db
+
+ARCHITECTURE_REVIEW.md
+AGENTS.md

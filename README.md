@@ -7,8 +7,9 @@ settings, the latest status and check history. See the [Sprint 1 board](docs/spr
 ## Run locally
 
 Tested with Python 3.10, PostgreSQL 14, Node 22 and npm 10. Keep both servers
-on loopback. This release has no login. Anyone with API access can change or
-delete all monitors. Use only lab data and keep credentials out of URLs.
+on loopback. Login is not wired yet; setup provisions the operator account for
+the upcoming auth slice. Anyone with API access can change or delete all
+monitors. Use only lab data and keep credentials out of URLs.
 
 1. From a PostgreSQL administrator account, create a dedicated login and empty
    database. The password prompt keeps the password out of shell history.
@@ -29,6 +30,8 @@ delete all monitors. Use only lab data and keep credentials out of URLs.
    cp -n .env.example .env
    # Set DB_HOST, DB_PORT, DB_NAME, DB_USER and DB_PASSWORD in .env.
    python -m alembic upgrade head
+   # Run once from an admin shell; enter the password at hidden prompts.
+   python -m watchtower.provision_operator
    python -m uvicorn watchtower.main:app
    ```
 
