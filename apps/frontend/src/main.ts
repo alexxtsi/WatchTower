@@ -2,7 +2,14 @@ import { Component } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { ApiError, Incident, Monitor, Observation, WatchTowerApi } from './api';
+import {
+  ApiError,
+  Incident,
+  Monitor,
+  NotificationDelivery,
+  Observation,
+  WatchTowerApi,
+} from './api';
 
 const targets = ['healthy', 'unavailable', 'slow', 'unknown']
   .map(path => 'http://127.0.0.1:8000/' + path)
@@ -31,6 +38,8 @@ class Dashboard {
   history: Observation[] = [];
   incidents: Incident[] = [];
   activeIncidentCount = 0;
+  notifications: NotificationDelivery[] = [];
+  telegramConfigured = false;
   busy = false;
   error = '';
   readonly pauseBusy = new Set<number>();
@@ -52,6 +61,7 @@ class Dashboard {
       this.authState = 'signed-in';
       this.monitors = await this.api.getMonitors();
       await this.refreshIncidents();
+      await this.refreshNotifications();
       this.startMonitorRefresh();
     } catch (error) {
       if (this.authState === 'checking') {
@@ -93,6 +103,7 @@ class Dashboard {
     try {
       this.monitors = await this.api.getMonitors();
       await this.refreshIncidents();
+      await this.refreshNotifications();
     } catch (error) {
       this.handleRequestError(error);
     } finally {
@@ -198,7 +209,15 @@ class Dashboard {
           }
         });
       void this.refreshIncidents();
+      void this.refreshNotifications();
     }, 5000);
+  }
+
+  sendTestNotification() {
+    this.perform(async () => {
+      await this.api.sendTestNotification();
+      await this.refreshNotifications();
+    });
   }
 
   private async refreshIncidents() {
@@ -206,6 +225,18 @@ class Dashboard {
       const summary = await this.api.incidents();
       this.activeIncidentCount = summary.active_count;
       this.incidents = summary.incidents;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        this.handleRequestError(error);
+      }
+    }
+  }
+
+  private async refreshNotifications() {
+    try {
+      const summary = await this.api.notificationHistory();
+      this.telegramConfigured = summary.configured;
+      this.notifications = summary.notifications;
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         this.handleRequestError(error);

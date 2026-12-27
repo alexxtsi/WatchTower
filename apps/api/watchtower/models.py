@@ -57,6 +57,26 @@ incidents = Table(
           postgresql_where=text("status = 'active'")),
     Index("ix_incident_history", "monitor_id", "opened_at", "id"),
 )
+notification_deliveries = Table(
+    "notification_deliveries", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("transition_key", String(128), nullable=False),
+    Column("incident_id", ForeignKey("incidents.id", ondelete="CASCADE"), nullable=True),
+    Column("monitor_id", ForeignKey("monitors.id", ondelete="CASCADE"), nullable=True),
+    Column("event", String, nullable=False),
+    Column("message", String, nullable=False),
+    Column("status", String, nullable=False),
+    Column("attempt_count", Integer, nullable=False, default=0),
+    Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("sent_at", DateTime(timezone=True)),
+    Column("last_attempt_at", DateTime(timezone=True)),
+    Column("sanitized_error", String),
+    CheckConstraint("event IN ('incident_opened', 'incident_resolved', 'test')", name="notification_event"),
+    CheckConstraint("status IN ('pending', 'sent', 'failed')", name="notification_status"),
+    CheckConstraint("attempt_count >= 0", name="notification_attempt_count"),
+    UniqueConstraint("transition_key", name="notification_transition_unique"),
+)
+
 incident_failures = Table(
     "incident_failures", metadata,
     Column("incident_id", ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True),

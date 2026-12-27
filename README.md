@@ -210,7 +210,7 @@ configured for a **disposable test database**, run the following checks.
 ```sh
 python -m alembic upgrade head
 python -m alembic check
-WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/unit/test_pause_repository.py tests/unit/test_incident_policy.py tests/integration/test_scheduler.py tests/integration/test_incidents.py
+WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/unit/test_pause_repository.py tests/unit/test_incident_policy.py tests/unit/test_telegram_notifications.py tests/integration/test_scheduler.py tests/integration/test_incidents.py tests/integration/test_notifications.py
 WT_TEST_POSTGRES=1 python -m pytest -q
 curl -f http://127.0.0.1:8000/health/live
 curl -f http://127.0.0.1:8000/health/ready
@@ -347,6 +347,49 @@ per monitor can be open. Paused monitors are excluded from incident evaluation.
 
 The dashboard polls incidents every five seconds and shows monitor, status,
 opening time, recovery time, duration and failure reason.
+
+## Telegram notifications (WT-205)
+
+Configure the optional Telegram integration in `apps/api/.env`:
+
+```text
+TELEGRAM_BOT_TOKEN=<bot token>
+TELEGRAM_CHAT_ID=<chat id>
+```
+
+Leave both values blank to disable Telegram. The bot token is never stored in
+notification rows or returned by API/UI responses.
+
+Incident opening and resolution create pending notification rows. The sender
+process is separate from Uvicorn and scheduler execution:
+
+```sh
+cd apps/api
+python -m alembic upgrade head
+python -m alembic check
+python -m watchtower.notification_delivery --poll-seconds 5
+```
+
+The Notifications section shows configured status and history. Use the
+authenticated **Send test notification** button while Telegram is configured.
+History states are Pending, Sent or Failed, with attempts and sanitized errors.
+A notification has at most three delivery attempts.
+
+Manual verification:
+
+1. Configure a test bot and chat ID, migrate, restart the API, and start the sender.
+2. Send a test notification and confirm one Pending row becomes Sent.
+3. Fail delivery by using a temporary invalid chat ID and confirm one row remains Failed after three attempts.
+4. Open and resolve an incident and confirm exactly one pending row for each transition.
+5. Repeat the same transition; confirm no duplicate notification row is created.
+6. Confirm neither bot token nor token-shaped text appears in UI, logs or notification errors.
+
+Automated verification:
+
+```sh
+cd apps/api
+WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_telegram_notifications.py tests/integration/test_notifications.py
+```
 
 ## Deploy the API on RKE2
 

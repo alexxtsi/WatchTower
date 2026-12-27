@@ -136,5 +136,32 @@
         </article>
       } @empty { <p>No incidents recorded.</p> }
     </section>
+
+    <section class="notifications" aria-labelledby="notifications-title">
+      <h2 id="notifications-title">Notifications</h2>
+      <p>Telegram: {{ telegramConfigured ? 'Configured' : 'Not configured' }}</p>
+      <button type="button" [disabled]="busy || !telegramConfigured" (click)="sendTestNotification()">
+        Send test notification
+      </button>
+      @for (notification of notifications; track notification.id) {
+        <article>
+          <div>
+            <strong>{{ notification.event === 'test' ? 'Test' : notification.event === 'incident_opened' ? 'Incident opened' : 'Incident resolved' }}</strong>
+            <small>{{ notification.status === 'pending' ? 'Pending' : notification.status === 'sent' ? 'Sent' : 'Failed' }}</small>
+          </div>
+          @if (notification.monitor_id) {
+            <p>Monitor {{ notification.monitor_name || '#' + notification.monitor_id }}</p>
+          }
+          @if (notification.incident_id) { <p>Incident #{{ notification.incident_id }}</p> }
+          <p>
+            {{ notification.created_at | date:'medium' }} ·
+            {{ notification.attempt_count }} attempt{{ notification.attempt_count === 1 ? '' : 's' }}
+          </p>
+          @if (notification.sent_at) { <p>Sent {{ notification.sent_at | date:'medium' }}</p> }
+          @if (notification.last_attempt_at) { <p>Last attempt {{ notification.last_attempt_at | date:'medium' }}</p> }
+          @if (notification.sanitized_error) { <p>Details: {{ notification.sanitized_error }}</p> }
+        </article>
+      } @empty { <p>No notification history.</p> }
+    </section>
   </main>
 }
