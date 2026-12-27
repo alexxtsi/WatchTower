@@ -45,7 +45,9 @@ auth_sessions = Table(
     Column("token_digest", LargeBinary(32), primary_key=True, nullable=False),
     Column("user_id", ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
     Column("created_at", DateTime(timezone=True), nullable=False),
+    Column("last_activity_at", DateTime(timezone=True), nullable=False),
     Column("expires_at", DateTime(timezone=True), nullable=False),
+    Column("csrf_token", String(64), nullable=True),
     CheckConstraint("expires_at > created_at", name="auth_session_expiry"),
     CheckConstraint("octet_length(token_digest) = 32", name="auth_session_digest_length"),
 )

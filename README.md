@@ -11,6 +11,38 @@ on loopback. Login is not wired yet; setup provisions the operator account for
 the upcoming auth slice. Anyone with API access can change or delete all
 monitors. Use only lab data and keep credentials out of URLs.
 
+### Authentication setup
+
+After migrating the database, provision the local operator once:
+
+```sh
+cd apps/api
+python -m watchtower.provision_operator
+```
+
+Authentication is a local operator login. The API uses an HttpOnly session
+cookie and synchronizer-token CSRF protection:
+
+- `WT_SESSION_SECURE=true` (default) uses `__Host-wt_session` and HTTPS cookies.
+- For explicit local HTTP development, set `WT_SESSION_SECURE=false`; this uses
+  `wt_session` instead.
+- `WT_TRUSTED_ORIGINS` is a comma-separated exact-origin allowlist, for example
+  `http://127.0.0.1:4200`. Login accepts requests only from those origins.
+
+Authenticated monitor routes require `X-CSRF-Token` on POST, PUT, DELETE and
+logout requests. Health liveness and readiness probes remain public.
+
+The auth contract is:
+
+- `POST /api/v1/auth/login` — JSON login; returns
+  `{"username":"operator","csrf_token":"..."}` and sets the HttpOnly cookie.
+- `GET /api/v1/auth/session` — returns the same username/CSRF shape; 401 means no valid session.
+- `POST /api/v1/auth/logout` — requires `X-CSRF-Token`; revokes only the current session.
+
+Sessions expire 24 hours after creation or 60 minutes after last activity,
+whichever comes first. Invalid or missing sessions return 401; failed CSRF
+validation returns 403.
+
 1. From a PostgreSQL administrator account, create a dedicated login and empty
    database. The password prompt keeps the password out of shell history.
 

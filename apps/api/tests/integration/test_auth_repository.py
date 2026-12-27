@@ -22,6 +22,21 @@ def repository():
     return SqlAuthRepository(engine)
 
 
+def store_test_session(repository, user_id, created_at=None, expires_at=None):
+    created_at = created_at or datetime.now(timezone.utc)
+    expires_at = expires_at or created_at + timedelta(hours=24)
+    token_digest = token_bytes(32)
+    csrf_token = "synthetic-csrf-token"
+    repository.store_session(
+        token_digest,
+        csrf_token,
+        user_id,
+        created_at,
+        expires_at,
+    )
+    return token_digest
+
+
 @pytest.fixture
 def operator(repository):
     username = f"auth-repo-test-{uuid4().hex}"
@@ -59,22 +74,29 @@ def test_duplicate_username_does_not_overwrite_original(repository, operator):
 
 def test_session_lookup_before_expiry(repository, operator):
     _, _, user_id = operator
-    token_digest = token_bytes(32)
     created_at = datetime.now(timezone.utc)
-    expires_at = created_at + timedelta(hours=1)
-    repository.store_session(token_digest, user_id, created_at, expires_at)
+    token_digest = store_test_session(repository, user_id, created_at)
 
     assert repository.get_session_user_id(
-        token_digest, expires_at - timedelta(microseconds=1)
+        token_digest, created_at + timedelta(minutes=59)
     ) == user_id
 
 
-def test_session_lookup_at_expiry_returns_none(repository, operator):
+def test_session_lookup_at_inactivity_timeout_returns_none(repository, operator):
     _, _, user_id = operator
-    token_digest = token_bytes(32)
     created_at = datetime.now(timezone.utc)
-    expires_at = created_at + timedelta(hours=1)
-    repository.store_session(token_digest, user_id, created_at, expires_at)
+    token_digest = store_test_session(repository, user_id, created_at)
+
+    assert repository.get_session_user_id(
+        token_digest, created_at + timedelta(minutes=60)
+    ) is None
+
+
+def test_session_lookup_at_absolute_expiry_returns_none(repository, operator):
+    _, _, user_id = operator
+    created_at = datetime.now(timezone.utc)
+    expires_at = created_at + timedelta(hours=24)
+    token_digest = store_test_session(repository, user_id, created_at, expires_at)
 
     assert repository.get_session_user_id(token_digest, expires_at) is None
 
@@ -86,10 +108,9 @@ def test_unknown_session_digest_returns_none(repository):
 def test_revoking_one_session_preserves_another(repository, operator):
     _, _, user_id = operator
     created_at = datetime.now(timezone.utc)
-    expires_at = created_at + timedelta(hours=1)
-    first_digest, second_digest = token_bytes(32), token_bytes(32)
-    repository.store_session(first_digest, user_id, created_at, expires_at)
-    repository.store_session(second_digest, user_id, created_at, expires_at)
+    expires_at = created_at + timedelta(hours=24)
+    first_digest = store_test_session(repository, user_id, created_at, expires_at)
+    second_digest = store_test_session(repository, user_id, created_at, expires_at)
 
     repository.revoke_session(first_digest)
     repository.revoke_session(first_digest)

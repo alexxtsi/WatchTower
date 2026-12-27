@@ -37,7 +37,9 @@ def session_values(db, user_values):
         "token_digest": token_bytes(32),
         "user_id": user_id,
         "created_at": created_at,
-        "expires_at": created_at + timedelta(hours=1),
+        "last_activity_at": created_at,
+        "expires_at": created_at + timedelta(hours=24),
+        "csrf_token": "synthetic-csrf-token",
     }
 
 
