@@ -6,6 +6,87 @@ settings, the latest status and check history. See the [Sprint 1 board](docs/spr
 
 ## Run locally
 
+### Local PostgreSQL container
+
+The repository includes an optional standalone PostgreSQL 17 development service.
+It does not alter or copy the native PostgreSQL database.
+
+From the repository root, initialize the example environment:
+
+```sh
+cp .env.example .env
+```
+
+Replace both example passwords in `.env`. Then start and verify the database:
+
+```sh
+docker compose up -d db
+docker compose ps
+docker compose exec db pg_isready -U watchtower_admin -d watchtower
+```
+
+The last command should report `accepting connections`. The bootstrap creates
+`watchtower_app` as a non-superuser role with database and public-schema access
+for Alembic migrations and application CRUD.
+
+Configure native API access from `apps/api/.env` by setting:
+
+```text
+DB_HOST=127.0.0.1
+DB_PORT=5433
+DB_NAME=watchtower
+DB_USER=watchtower_app
+DB_PASSWORD=<container app password>
+```
+
+Alternatively, use one `DATABASE_URL` value in `apps/api/.env`:
+
+```text
+DATABASE_URL=postgresql+psycopg://watchtower_app:<container app password>@127.0.0.1:5433/watchtower
+```
+
+`DATABASE_URL` takes precedence over `DB_*`. Native PostgreSQL configuration
+remains available by removing `DATABASE_URL` and restoring the native host,
+port and credentials. No existing database is copied automatically.
+
+Run migrations and start the native API separately:
+
+```sh
+cd apps/api
+python -m alembic upgrade head
+python -m uvicorn watchtower.main:app
+```
+
+Stop the container without deleting data:
+
+```sh
+docker compose stop db
+```
+
+Start it again with:
+
+```sh
+docker compose start db
+```
+
+To remove the container but preserve data:
+
+```sh
+docker compose down
+```
+
+To verify persistence, create or update a monitor, stop/start the database,
+restart the API, and confirm the data remains through the dashboard. The named
+volume `watchtower_postgres` stores the container database data.
+
+To completely delete local container data, the explicit destructive command is:
+
+```sh
+docker compose down -v
+```
+
+Do not run it unless containerized test data is disposable.
+
 Tested with Python 3.10, PostgreSQL 14, Node 22 and npm 10. Keep both servers
 on loopback. Login is not wired yet; setup provisions the operator account for
 the upcoming auth slice. Anyone with API access can change or delete all
