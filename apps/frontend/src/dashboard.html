@@ -43,7 +43,13 @@
           @for (target of targets; track target) { <option [value]="target">{{ target }}</option> }
         </select>
       </label>
-      <button [disabled]="busy || !name.trim()">{{ editing ? 'Save changes' : 'Add monitor' }}</button>
+      <label>Failure threshold
+        <input name="failureThreshold" type="number" min="1" max="100"
+               [(ngModel)]="failureThreshold" [disabled]="busy" required>
+      </label>
+      <button [disabled]="busy || !name.trim() || failureThreshold < 1 || failureThreshold > 100">
+        {{ editing ? 'Save changes' : 'Add monitor' }}
+      </button>
       @if (editing) { <button type="button" [disabled]="busy" (click)="edit()">Cancel</button> }
     </form>
     @for (m of monitors; track m.id) {
@@ -107,5 +113,28 @@
     } @empty {
       @if (!busy && !error) { <p>Add a monitor to run your first check.</p> }
     }
+
+    <section class="incidents" aria-labelledby="incidents-title">
+      <h2 id="incidents-title">Incidents · {{ activeIncidentCount }} active</h2>
+      @for (incident of incidents; track incident.id) {
+        <article>
+          <div>
+            <strong>{{ incident.monitor_name }}</strong>
+            <small>{{ incident.status === 'active' ? 'Active' : 'Resolved' }}</small>
+          </div>
+          <p>
+            Opened {{ incident.opened_at | date:'medium' }} ·
+            Threshold {{ incident.threshold }} consecutive failures
+          </p>
+          @if (incident.recovered_at) {
+            <p>
+              Recovered {{ incident.recovered_at | date:'medium' }} ·
+              Duration {{ incident.duration_seconds !== null ? (incident.duration_seconds / 60 | number:'1.0-1') + ' min' : 'unknown' }}
+            </p>
+          }
+          @if (incident.failure_reason) { <p>Failure reason: {{ incident.failure_reason }}</p> }
+        </article>
+      } @empty { <p>No incidents recorded.</p> }
+    </section>
   </main>
 }

@@ -15,6 +15,7 @@ class MonitorCreate(BaseModel):
     url: TargetUrl
     interval_seconds: int = Field(default=60, ge=10, le=3600)
     enabled: bool = True
+    failure_threshold: int = Field(default=3, ge=1, le=100)
 
     @field_validator("url")
     @classmethod
@@ -34,6 +35,21 @@ class MonitorResponse(MonitorCreate):
     last_checked_at: datetime | None = None
     next_due_at: datetime | None = None
     paused_at: datetime | None = None
+    failure_threshold: int = Field(default=3, ge=1, le=100)
+
+
+class IncidentResponse(BaseModel):
+    id: int
+    monitor_id: int
+    monitor_name: str
+    status: Literal["active", "resolved"]
+    opened_at: datetime
+    recovered_at: datetime | None = None
+    threshold: int
+    failure_reason: str | None = None
+    opening_execution_id: UUID | None = None
+    recovery_execution_id: UUID | None = None
+    duration_seconds: float | None = None
 
 
 class MonitorCheckResponse(BaseModel):

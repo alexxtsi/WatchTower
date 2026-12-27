@@ -1,18 +1,18 @@
 import { Component } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
-import { ApiError, Monitor, Observation, WatchTowerApi } from './api';
+import { ApiError, Incident, Monitor, Observation, WatchTowerApi } from './api';
 
 const targets = ['healthy', 'unavailable', 'slow', 'unknown']
-  .map(path => 'http://127.0.0.1:8081/' + path)
-  .concat('tcp://127.0.0.1:8081');
+  .map(path => 'http://127.0.0.1:8000/' + path)
+  .concat('tcp://127.0.0.1:8000');
 
 type AuthState = 'checking' | 'signed-out' | 'signed-in';
 
 @Component({
   selector: 'wt-app',
-  imports: [FormsModule, DatePipe],
+  imports: [FormsModule, DatePipe, DecimalPipe],
   templateUrl: './dashboard.html'
 })
 class Dashboard {
@@ -26,8 +26,11 @@ class Dashboard {
   editing?: Monitor;
   name = '';
   url = targets[0];
+  failureThreshold = 3;
   selected?: Monitor;
   history: Observation[] = [];
+  incidents: Incident[] = [];
+  activeIncidentCount = 0;
   busy = false;
   error = '';
   readonly pauseBusy = new Set<number>();
@@ -48,6 +51,7 @@ class Dashboard {
       this.username = session.username;
       this.authState = 'signed-in';
       this.monitors = await this.api.getMonitors();
+      await this.refreshIncidents();
       this.startMonitorRefresh();
     } catch (error) {
       if (this.authState === 'checking') {
@@ -88,6 +92,7 @@ class Dashboard {
 
     try {
       this.monitors = await this.api.getMonitors();
+      await this.refreshIncidents();
     } catch (error) {
       this.handleRequestError(error);
     } finally {
@@ -124,6 +129,7 @@ class Dashboard {
     this.editing = m;
     this.name = m?.name ?? '';
     this.url = m?.url ?? targets[0];
+    this.failureThreshold = m?.failure_threshold ?? 3;
   }
 
   save() {
@@ -133,7 +139,8 @@ class Dashboard {
         name: this.name.trim(),
         url: this.url,
         interval_seconds: m?.interval_seconds ?? 60,
-        enabled: m?.enabled ?? true
+        enabled: m?.enabled ?? true,
+        failure_threshold: this.failureThreshold
       };
       if (m) await this.api.updateMonitor(m.id, monitor);
       else await this.api.createMonitor(monitor);
@@ -152,6 +159,7 @@ class Dashboard {
         url: m.url,
         interval_seconds: m.interval_seconds,
         enabled: !paused,
+        failure_threshold: m.failure_threshold,
       });
       this.monitors = this.monitors.map(item => item.id === m.id ? updated : item);
     }).finally(() => this.pauseBusy.delete(m.id));
@@ -189,7 +197,20 @@ class Dashboard {
             this.handleRequestError(error);
           }
         });
+      void this.refreshIncidents();
     }, 5000);
+  }
+
+  private async refreshIncidents() {
+    try {
+      const summary = await this.api.incidents();
+      this.activeIncidentCount = summary.active_count;
+      this.incidents = summary.incidents;
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 401) {
+        this.handleRequestError(error);
+      }
+    }
   }
 
   private stopMonitorRefresh() {

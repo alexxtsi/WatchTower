@@ -3,9 +3,16 @@ from datetime import timedelta
 from sqlalchemy import delete, func, insert, select, update
 from sqlalchemy.engine import Connection, Engine
 
-from watchtower.models import checks, monitors, scheduled_executions
+from watchtower.models import (
+    checks,
+    incident_failures,
+    incidents,
+    monitors,
+    scheduled_executions,
+)
 from watchtower.repositories.base import MonitorRepository
 from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
+from watchtower.services.incident_policy import should_open_incident
 
 
 class SqlMonitorRepository(MonitorRepository):
@@ -82,9 +89,95 @@ class SqlMonitorRepository(MonitorRepository):
 
 def record_observation(db: Connection, current_url: str, result: MonitorCheckResponse) -> None:
     """Caller holds the monitor row lock for this transaction."""
+    duplicate = db.scalar(select(checks.c.id).where(
+        checks.c.execution_id == result.execution_id
+    ))
+    if duplicate is not None:
+        return
     db.execute(insert(checks).values(**result.model_dump(exclude={"scheduled_at"})))
     latest = monitors.c.last_checked_at
     if current_url == result.url:
         db.execute(update(monitors).where(
             monitors.c.id == result.monitor_id, latest.is_(None) | (latest <= result.checked_at)
         ).values(status="up" if result.healthy else "down", last_checked_at=result.checked_at))
+    evaluate_incident(db, result)
+
+
+def evaluate_incident(db: Connection, result: MonitorCheckResponse) -> None:
+    monitor = db.execute(select(monitors).where(
+        monitors.c.id == result.monitor_id
+    ).with_for_update()).mappings().first()
+    if monitor is None or not monitor["enabled"]:
+        return
+
+    # Evaluate in result-time order, not insertion order. This makes delayed duplicates harmless.
+    ordered = db.execute(
+        select(checks)
+        .where(checks.c.monitor_id == result.monitor_id)
+        .order_by(checks.c.checked_at.desc(), checks.c.id.desc())
+    ).mappings().all()
+    newest = ordered
+    latest_result = newest[0] if newest else None
+    is_latest = latest_result is not None and (
+        result.checked_at > latest_result["checked_at"]
+        or (
+            result.checked_at == latest_result["checked_at"]
+            and str(result.execution_id) == str(latest_result["execution_id"])
+        )
+    )
+    consecutive = 0
+    for row in newest:
+        if row["healthy"]:
+            break
+        consecutive += 1
+
+    active = db.execute(
+        select(incidents).where(
+            incidents.c.monitor_id == result.monitor_id,
+            incidents.c.status == "active",
+        ).with_for_update()
+    ).mappings().first()
+
+    if result.healthy:
+        if is_latest:
+            db.execute(update(monitors).where(monitors.c.id == result.monitor_id).values(
+                consecutive_failures=0
+            ))
+        if active and is_latest:
+            db.execute(update(incidents).where(incidents.c.id == active["id"]).values(
+                status="resolved",
+                recovered_at=result.checked_at,
+                recovery_execution_id=result.execution_id,
+            ))
+        return
+
+    if is_latest:
+        db.execute(update(monitors).where(monitors.c.id == result.monitor_id).values(
+            consecutive_failures=consecutive
+        ))
+    threshold = monitor["failure_threshold"]
+    if is_latest and should_open_incident(consecutive, threshold) and active is None:
+        db.execute(insert(incidents).values(
+            monitor_id=result.monitor_id,
+            status="active",
+            opened_at=result.checked_at,
+            threshold=threshold,
+            opening_execution_id=result.execution_id,
+            failure_reason=result.error,
+        ))
+        incident_id = db.scalar(
+            select(incidents.c.id).where(
+                incidents.c.monitor_id == result.monitor_id,
+                incidents.c.status == "active",
+            )
+        )
+        for row in newest[:consecutive]:
+            existing = db.scalar(select(incident_failures.c.execution_id).where(
+                incident_failures.c.incident_id == incident_id,
+                incident_failures.c.execution_id == row["execution_id"],
+            ))
+            if existing is None:
+                db.execute(insert(incident_failures).values(
+                    incident_id=incident_id,
+                    execution_id=row["execution_id"],
+                ))

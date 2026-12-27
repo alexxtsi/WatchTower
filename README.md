@@ -210,7 +210,7 @@ configured for a **disposable test database**, run the following checks.
 ```sh
 python -m alembic upgrade head
 python -m alembic check
-WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/unit/test_pause_repository.py tests/integration/test_scheduler.py
+WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/unit/test_pause_repository.py tests/unit/test_incident_policy.py tests/integration/test_scheduler.py tests/integration/test_incidents.py
 WT_TEST_POSTGRES=1 python -m pytest -q
 curl -f http://127.0.0.1:8000/health/live
 curl -f http://127.0.0.1:8000/health/ready
@@ -233,8 +233,8 @@ and require the `X-CSRF-Token` header.
 - The existing `status` remains the latest check result (`pending`, `up` or `down`)
   and is not changed to unhealthy by pausing. The UI prioritizes `Paused` over
   that status so pause is distinguishable from an unhealthy result.
-- A stale monitor is one that is active but has not checked recently; it is
-  determined from `last_checked_at` and is not the same as paused. WT-203 does
+- A stale monitor is one that is active and whose backend `next_due_at` timestamp
+  is overdue. It is not the same as paused. WT-203 does
   not require stale thresholds and does not invent a stale status for paused
   monitors.
 - Resume sets `paused_at` to null and creates a fresh due time one interval
@@ -283,7 +283,7 @@ work before exit. Uvicorn does not start a scheduler.
 
 ### Frontend pause, resume and stale states
 
-The dashboard refreshes monitor status automatically while authenticated. Use
+The dashboard refreshes monitor status every five seconds while authenticated. Use
 Pause and Resume in the monitor row; each request is sent once and requires the
 existing CSRF header. Paused monitors show no next due time and do not expose a
 Run Now action. Stale active monitors show `Stale · check overdue` whenever the
@@ -297,6 +297,56 @@ Manual browser verification:
 3. Resume and confirm a new next due time appears; no missed catch-up check runs.
 4. Let an active monitor’s due time pass without a scheduler and confirm `Stale`.
 5. Run Now, then confirm history, last check and status refresh without reloading.
+
+## Incident management (WT-204)
+
+Each monitor has a consecutive-failure threshold from 1 to 100, defaulting to 3.
+An incident opens when that threshold is reached, remains active through further
+failures, and resolves after one successful check. Paused monitors and stale
+status alone do not create incidents.
+
+The authenticated incident API exposes:
+
+- `GET /api/v1/incidents` — active count and incident history.
+- `GET /api/v1/incidents/active` — active incidents only.
+- `GET /api/v1/incidents/history` — resolved incidents only.
+
+Incident state is persisted with the opening and recovery execution UUIDs. The
+opening failure group records all triggering checks. Reprocessing one execution
+is idempotent; out-of-order results are evaluated by `checked_at` and protected
+by monitor row locks and active-incident partial uniqueness.
+
+The dashboard refreshes incident data every five seconds and shows active count,
+monitor, status, start, recovery, duration and failure reason.
+
+Manual verification:
+
+1. Set a monitor threshold to 3 and run three failing checks; verify one active incident.
+2. Run another failure; verify no duplicate active incident.
+3. Run one success; verify the incident resolves.
+4. Pause the monitor and confirm no incident opens for pause or stale state.
+5. Reload and verify active/resolved incident history remains persistent.
+
+## Incident management (WT-204)
+
+Each monitor has a consecutive-failure threshold from 1 to 100, defaulting to 3.
+An incident opens at the threshold, remains active through later failures and
+resolves after one successful check. Pause and stale state alone do not create
+incidents.
+
+Authenticated incident endpoints:
+
+- `GET /api/v1/incidents` — active count and incident history.
+- `GET /api/v1/incidents/active` — active incidents only.
+- `GET /api/v1/incidents/history` — resolved incidents only.
+
+The migration adds `incidents`, `incident_failures`, `consecutive_failures` and
+`failure_threshold`. Each check result is processed once by execution UUID.
+Out-of-order results are evaluated by UTC check time; only the active incident
+per monitor can be open. Paused monitors are excluded from incident evaluation.
+
+The dashboard polls incidents every five seconds and shows monitor, status,
+opening time, recovery time, duration and failure reason.
 
 ## Deploy the API on RKE2
 

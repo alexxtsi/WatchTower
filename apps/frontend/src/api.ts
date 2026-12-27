@@ -8,6 +8,7 @@ export interface Monitor {
   next_due_at: string | null;
   paused_at: string | null;
   last_checked_at: string | null;
+  failure_threshold: number;
 }
 
 export interface Observation {
@@ -21,6 +22,25 @@ export interface Observation {
   error: string | null;
 }
 
+export interface Incident {
+  id: number;
+  monitor_id: number;
+  monitor_name: string;
+  status: 'active' | 'resolved';
+  opened_at: string;
+  recovered_at: string | null;
+  threshold: number;
+  failure_reason: string | null;
+  opening_execution_id: string | null;
+  recovery_execution_id: string | null;
+  duration_seconds: number | null;
+}
+
+export interface IncidentSummary {
+  active_count: number;
+  incidents: Incident[];
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -30,6 +50,7 @@ export class ApiError extends Error {
 export class WatchTowerApi {
   private readonly monitorsUrl = '/api/v1/monitors';
   private readonly authUrl = '/api/v1/auth';
+  private readonly incidentsUrl = '/api/v1/incidents';
   private csrfToken: string | null = null;
 
   async currentSession(): Promise<{ username: string; csrfToken: string } | null> {
@@ -88,6 +109,18 @@ export class WatchTowerApi {
     return this.request<Observation[]>(`${this.monitorsUrl}/${id}/history`);
   }
 
+  incidents(): Promise<IncidentSummary> {
+    return this.request<IncidentSummary>(this.incidentsUrl);
+  }
+
+  activeIncidents(): Promise<Incident[]> {
+    return this.request<Incident[]>(`${this.incidentsUrl}/active`);
+  }
+
+  incidentHistory(): Promise<Incident[]> {
+    return this.request<Incident[]>(`${this.incidentsUrl}/history`);
+  }
+
   clearSession(): void {
     this.csrfToken = null;
   }
@@ -110,12 +143,19 @@ export class WatchTowerApi {
       body: body ? JSON.stringify(body) : undefined,
     });
 
-    const data = response.status === 204 ? null : await response.json();
+    const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';
+    const data = response.status === 204
+      ? null
+      : contentType.includes('json')
+        ? await response.json()
+        : await response.text();
     if (!response.ok) {
-      throw new ApiError(
-        response.status,
-        typeof data?.detail === 'string' ? data.detail : 'Request failed.'
-      );
+      const message = typeof data === 'object' && typeof data?.detail === 'string'
+        ? data.detail
+        : typeof data === 'string' && data.trim()
+          ? data.slice(0, 200)
+          : `Request failed (${response.status}).`;
+      throw new ApiError(response.status, message);
     }
     return data as T;
   }

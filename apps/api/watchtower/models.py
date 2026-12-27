@@ -17,10 +17,14 @@ monitors = Table(
     Column("last_checked_at", DateTime(timezone=True)),
     Column("next_due_at", DateTime(timezone=True)),
     Column("paused_at", DateTime(timezone=True)),
+    Column("failure_threshold", Integer, nullable=False, default=3),
+    Column("consecutive_failures", Integer, nullable=False, default=0),
     Index("ix_monitor_due", "next_due_at", "id", postgresql_where=text("enabled")),
     CheckConstraint("length(trim(name)) > 0", name="monitor_name"),
     CheckConstraint("interval_seconds BETWEEN 10 AND 3600", name="monitor_interval"),
     CheckConstraint("status IN ('pending', 'up', 'down')", name="monitor_status"),
+    CheckConstraint("failure_threshold BETWEEN 1 AND 100", name="monitor_failure_threshold"),
+    CheckConstraint("consecutive_failures >= 0", name="monitor_consecutive_failures"),
 )
 checks = Table(
     "monitor_checks", metadata,
@@ -36,6 +40,29 @@ checks = Table(
     CheckConstraint("elapsed_ms >= 0", name="check_duration"),
     Index("ix_monitor_history", "monitor_id", "checked_at", "id"),
 )
+incidents = Table(
+    "incidents", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("monitor_id", ForeignKey("monitors.id", ondelete="CASCADE"), nullable=False),
+    Column("status", String, nullable=False),
+    Column("opened_at", DateTime(timezone=True), nullable=False),
+    Column("recovered_at", DateTime(timezone=True)),
+    Column("threshold", Integer, nullable=False),
+    Column("opening_execution_id", Uuid, ForeignKey("monitor_checks.execution_id", ondelete="SET NULL")),
+    Column("recovery_execution_id", Uuid, ForeignKey("monitor_checks.execution_id", ondelete="SET NULL")),
+    Column("failure_reason", String),
+    CheckConstraint("status IN ('active', 'resolved')", name="incident_status"),
+    CheckConstraint("threshold BETWEEN 1 AND 100", name="incident_threshold"),
+    Index("ix_active_incident", "monitor_id", unique=True,
+          postgresql_where=text("status = 'active'")),
+    Index("ix_incident_history", "monitor_id", "opened_at", "id"),
+)
+incident_failures = Table(
+    "incident_failures", metadata,
+    Column("incident_id", ForeignKey("incidents.id", ondelete="CASCADE"), primary_key=True),
+    Column("execution_id", Uuid, ForeignKey("monitor_checks.execution_id", ondelete="CASCADE"), primary_key=True),
+)
+
 scheduled_executions = Table(
     "scheduled_executions", metadata,
     Column("execution_id", Uuid, primary_key=True),
