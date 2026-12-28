@@ -1,8 +1,9 @@
 from datetime import datetime
 from typing import Annotated, Literal
+from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
 
-from pydantic import AnyUrl, BaseModel, Field, StringConstraints, UrlConstraints, field_validator
+from pydantic import AnyUrl, BaseModel, ConfigDict, Field, StringConstraints, UrlConstraints, field_serializer, field_validator
 
 
 TargetUrl = Annotated[
@@ -13,6 +14,10 @@ TargetUrl = Annotated[
 class MonitorCreate(BaseModel):
     name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     url: TargetUrl
+    description: str = Field(default="", max_length=1000)
+    method: Literal["GET", "HEAD"] = "GET"
+    timeout_seconds: int = Field(default=3, ge=1, le=30)
+    expected_status_code: int | None = Field(default=None, ge=100, le=599)
     interval_seconds: int = Field(default=60, ge=10, le=3600)
     enabled: bool = True
     failure_threshold: int = Field(default=3, ge=1, le=100)
@@ -29,13 +34,31 @@ class MonitorCreate(BaseModel):
         return url
 
 
+class MonitorState(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    enabled: bool
+
+
+def display_url(url: str) -> str:
+    # Legacy targets may contain secret query parameters or fragments.
+    parts = urlsplit(url)
+    return urlunsplit((parts.scheme, parts.netloc.split("@")[-1], parts.path,
+                       "redacted" if parts.query else "", "redacted" if parts.fragment else ""))
+
+
 class MonitorResponse(MonitorCreate):
     id: int
     status: Literal["pending", "up", "down"] = "pending"
+    consecutive_failures: int = 0
     last_checked_at: datetime | None = None
+    last_elapsed_ms: float | None = None
     next_due_at: datetime | None = None
     paused_at: datetime | None = None
     failure_threshold: int = Field(default=3, ge=1, le=100)
+
+    @field_serializer("url", when_used="json")
+    def public_url(self, value: AnyUrl) -> str:
+        return display_url(str(value))
 
 
 class IncidentResponse(BaseModel):
@@ -76,3 +99,7 @@ class MonitorCheckResponse(BaseModel):
     status_code: int | None
     elapsed_ms: float
     error: str | None
+
+    @field_serializer("url", when_used="json")
+    def public_url(self, value: str) -> str:
+        return display_url(value)

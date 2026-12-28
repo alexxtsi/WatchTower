@@ -13,7 +13,7 @@ from watchtower.models import (
     scheduled_executions,
 )
 from watchtower.repositories.base import MonitorRepository
-from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse, MonitorState
 from watchtower.services.incident_policy import should_open_incident
 
 
@@ -25,6 +25,8 @@ class SqlMonitorRepository(MonitorRepository):
         values = monitor.model_dump(mode="json")
         if monitor.enabled:
             values["next_due_at"] = func.now() + timedelta(seconds=monitor.interval_seconds)
+        else:
+            values["paused_at"] = func.now()
         stmt = insert(monitors).values(**values).returning(monitors)
         with self.engine.begin() as db:
             return MonitorResponse(**db.execute(stmt).mappings().one())
@@ -39,15 +41,19 @@ class SqlMonitorRepository(MonitorRepository):
             row = db.execute(select(monitors).where(monitors.c.id == monitor_id)).mappings().first()
             return MonitorResponse(**row) if row else None
 
-    def update(self, monitor_id: int, monitor: MonitorCreate) -> MonitorResponse | None:
+    def update(self, monitor_id: int, monitor: MonitorCreate | MonitorState, *,
+               require_same_target: bool = False) -> MonitorResponse | None:
         match = monitors.c.id == monitor_id
         with self.engine.begin() as db:
             old = db.execute(select(monitors).where(match).with_for_update()).mappings().first()
             if old is None:
                 return None
             values = monitor.model_dump(mode="json")
-            if old["url"] != values["url"]:
-                values.update(status="pending", last_checked_at=None)
+            if old["url"] != values.get("url", old["url"]):
+                if require_same_target:
+                    return None
+                values.update(status="pending", last_checked_at=None, last_elapsed_ms=None)
+            interval = timedelta(seconds=values.get("interval_seconds", old["interval_seconds"]))
             if not monitor.enabled:
                 if old["enabled"]:
                     values["paused_at"] = func.now()
@@ -55,9 +61,9 @@ class SqlMonitorRepository(MonitorRepository):
             else:
                 if not old["enabled"]:
                     values["paused_at"] = None
-                    values["next_due_at"] = func.now() + timedelta(seconds=monitor.interval_seconds)
-                elif any(old[key] != values[key] for key in ("interval_seconds", "url")):
-                    values["next_due_at"] = func.now() + timedelta(seconds=monitor.interval_seconds)
+                    values["next_due_at"] = func.now() + interval
+                elif any(key in values and old[key] != values[key] for key in ("interval_seconds", "url")):
+                    values["next_due_at"] = func.now() + interval
             if not monitor.enabled:
                 db.execute(update(scheduled_executions).where(
                     scheduled_executions.c.monitor_id == monitor_id,
@@ -121,7 +127,8 @@ def record_observation(db: Connection, current_url: str, result: MonitorCheckRes
     if current_url == result.url:
         db.execute(update(monitors).where(
             monitors.c.id == result.monitor_id, latest.is_(None) | (latest <= result.checked_at)
-        ).values(status="up" if result.healthy else "down", last_checked_at=result.checked_at))
+        ).values(status="up" if result.healthy else "down", last_checked_at=result.checked_at,
+                 last_elapsed_ms=result.elapsed_ms))
     evaluate_incident(db, result)
 
 

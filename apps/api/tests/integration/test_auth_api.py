@@ -184,6 +184,14 @@ def test_missing_session_returns_401(client):
     assert client.get("/api/v1/auth/session").status_code == 401
     assert client.get("/api/v1/monitors").status_code == 401
     assert client.get("/api/v1/monitors/1/history").status_code == 401
+    path = "/api/v1/monitors/1"
+    payload = {"name": "Probe", "url": "http://127.0.0.1:8000/healthy"}
+    assert client.get(path).status_code == 401
+    assert client.post("/api/v1/monitors", json=payload).status_code == 401
+    assert client.put(path, json=payload).status_code == 401
+    assert client.patch(path, json={"enabled": False}).status_code == 401
+    assert client.post(path + "/check").status_code == 401
+    assert client.delete(path).status_code == 401
     assert client.get("/api/v1/notifications").status_code == 401
     assert client.get("/health/live").status_code == 200
     assert client.get("/health/ready").status_code == 200
@@ -197,6 +205,7 @@ def test_csrf_required_and_valid_logout(client):
         "name": "auth-test", "url": "tcp://127.0.0.1:8081"
     })
     assert missing.status_code == 403
+    assert client.patch("/api/v1/monitors/1", json={"enabled": False}).status_code == 403
     assert client.post("/api/v1/auth/logout", headers={"X-CSRF-Token": "wrong"}).status_code == 403
     assert client.get("/api/v1/auth/session").status_code == 200
 
@@ -215,7 +224,7 @@ def test_monitor_mutation_requires_csrf(client):
 
     response = client.post(
         "/api/v1/monitors",
-        json={"name": "auth-test", "url": "tcp://127.0.0.1:8081"},
+        json={"name": "auth-test", "url": "http://127.0.0.1:8000/healthy"},
         headers={"X-CSRF-Token": csrf_token},
     )
     assert response.status_code == 201

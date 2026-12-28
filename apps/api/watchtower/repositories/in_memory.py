@@ -2,7 +2,7 @@ from datetime import datetime, timedelta, timezone
 from threading import Lock
 
 from watchtower.repositories.base import MonitorRepository
-from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse, MonitorState
 
 
 class InMemoryMonitorRepository(MonitorRepository):
@@ -35,12 +35,15 @@ class InMemoryMonitorRepository(MonitorRepository):
             item = self._monitors.get(monitor_id)
             return item.model_copy() if item else None
 
-    def update(self, monitor_id: int, monitor: MonitorCreate) -> MonitorResponse | None:
+    def update(self, monitor_id: int, monitor: MonitorCreate | MonitorState, *,
+               require_same_target: bool = False) -> MonitorResponse | None:
         with self._lock:
             old = self._monitors.get(monitor_id)
             if old is None:
                 return None
-            item = MonitorResponse(id=monitor_id, **monitor.model_dump())
+            item = old.model_copy(update=monitor.model_dump())
+            if require_same_target and item.url != old.url:
+                return None
             now = datetime.now(timezone.utc)
             if not item.enabled:
                 item.next_due_at = None
@@ -52,8 +55,8 @@ class InMemoryMonitorRepository(MonitorRepository):
                 item.next_due_at = old.next_due_at
             else:
                 item.next_due_at = now + timedelta(seconds=item.interval_seconds)
-            if old.url == item.url:
-                item.status, item.last_checked_at = old.status, old.last_checked_at
+            if old.url != item.url:
+                item.status, item.last_checked_at, item.last_elapsed_ms = "pending", None, None
             self._monitors[monitor_id] = item
             return item.model_copy()
 
@@ -77,6 +80,8 @@ class InMemoryMonitorRepository(MonitorRepository):
             ):
                 item.status = "up" if result.healthy else "down"
                 item.last_checked_at = result.checked_at
+                item.last_elapsed_ms = result.elapsed_ms
+                item.consecutive_failures = 0 if result.healthy else item.consecutive_failures + 1
             return True
 
     def history(self, monitor_id: int, limit: int) -> list[MonitorCheckResponse]:

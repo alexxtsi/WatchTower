@@ -1,6 +1,6 @@
 # WatchTower
 
-WatchTower monitors HTTP and TCP targets. Angular talks to FastAPI, and
+WatchTower manages HTTP/HTTPS monitors and continues checking existing allowlisted TCP monitors. Angular talks to FastAPI, and
 PostgreSQL stores monitors, check history, incidents and notification delivery
 state. See the [Sprint 2 backlog](docs/sprint-2.md) and the
 [Compose architecture](docs/decisions/wt-206-compose.md).
@@ -89,7 +89,7 @@ unauthenticated session. Only Traefik should have a host port binding.
 
 1. Sign in and confirm the monitor form starts with an empty **Target URL**
    field. If an allowed target is reachable from the check processes, verify
-   **Run Now** and a scheduled run in **History** after one interval.
+   **Run Now** and a scheduled run in **View details** after one interval.
 2. With the browser signed in, run
    `fetch('/api/v1/auth/logout', {method: 'POST'}).then(r => r.status)` in the
    browser console. Expect `403` and a still-valid session. Use the dashboard's
@@ -264,8 +264,11 @@ GET `/{id}/history?limit=20` returns 1–100 results at most. Timestamps use UTC
 Enabled monitors run automatically at their configured interval (10–3600 seconds)
 when the separate scheduler is running. Run Now remains available independently.
 
-The API accepts HTTP, HTTPS and TCP settings, but execution still requires an
-exact match in the [server allowlist](apps/api/watchtower/services/monitor_service.py).
+New and retargeted monitors must use HTTP or HTTPS and exactly match the
+[server allowlist](apps/api/watchtower/services/monitor_service.py).
+The worker and manual checks independently enforce that same list. Existing TCP
+and off-list monitors are retained. See [monitor management](docs/wt-209-monitors.md)
+for the form, API, migration and Compose acceptance checks.
 The current policy only allows specific loopback URLs on port 8000. The full
 Compose stack supplies no listener there; without a reachable allowed target,
 checks cannot succeed. Redirects are disabled. A blocked Run Now request returns
@@ -322,8 +325,9 @@ return 503 while liveness returns 200.
 ## Pause and resume monitors (WT-203)
 
 Pause is a persisted monitor state, exposed by `enabled=false` and `paused_at`.
-Pause and resume use the existing authenticated `PUT /api/v1/monitors/{id}` action
-and require the `X-CSRF-Token` header.
+Pause and resume use authenticated `PATCH /api/v1/monitors/{id}` with
+`{"enabled":false}` or `{"enabled":true}` and require `X-CSRF-Token`.
+Full configuration replacement with `PUT` still supports `enabled`.
 
 - Paused monitors have no `next_due_at` and the scheduler does not claim them.
   A paused Run Now request returns `409 Monitor is paused`.
@@ -374,7 +378,7 @@ SIGTERM finishes in-flight work before exit. Uvicorn does not start a scheduler.
   the execution `failed` without inventing a target observation. Inspect
   `scheduled_executions` for slot time, latest attempt start, finish and state.
   Monitor responses add `next_due_at`; history adds `scheduled_at` (null for
-  manual checks). Reload the dashboard to refresh due times, or click History
+  manual checks). Reload the dashboard to refresh due times, or click View details
   for the latest results.
 
 ### Frontend pause, resume and stale states
@@ -382,7 +386,7 @@ SIGTERM finishes in-flight work before exit. Uvicorn does not start a scheduler.
 The dashboard refreshes monitor status every five seconds while authenticated. Use
 Pause and Resume in the monitor row; each request is sent once and requires the
 existing CSRF header. Paused monitors show no next due time and do not expose a
-Run Now action. Stale active monitors show `Stale · check overdue` whenever the
+Run Now action. Stale active monitors show `Next scheduled check overdue` whenever the
 backend's `next_due_at` timestamp is already behind the browser clock. Last-check
 timestamps come directly from `last_checked_at`.
 
@@ -391,7 +395,7 @@ Manual browser verification:
 1. Pause an active monitor and confirm `Paused` and `Automatic monitoring suspended`.
 2. Wait past the interval and confirm no history entry or status change occurs.
 3. Resume and confirm a new next due time appears; no missed catch-up check runs.
-4. Let an active monitor’s due time pass without a scheduler and confirm `Stale`.
+4. Let an active monitor’s due time pass without a scheduler and confirm the overdue notice.
 5. Run Now, then confirm history, last check and status refresh without reloading.
 
 ## Incident management (WT-204)

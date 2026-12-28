@@ -17,6 +17,8 @@ def check_http(
     url: str,
     timeout: float = 3.0,
     *,
+    method: str = "GET",
+    expected_status_code: int | None = None,
     transport: httpx.BaseTransport | None = None
 ) -> HttpCheckResult:
 
@@ -33,10 +35,12 @@ def check_http(
             trust_env=False
         ) as client:
 
-            with client.stream("GET", url) as response:
+            with client.stream(method, url) as response:
                 status_code = response.status_code
 
-                if not 200 <= status_code < 300:
+                matches = (200 <= status_code < 300 if expected_status_code is None
+                           else status_code == expected_status_code)
+                if not matches:
                     error = "http_status"
 
     except httpx.TimeoutException:

@@ -4,7 +4,7 @@ from uuid import UUID, uuid4
 from watchtower.checkers.http import check_http
 from watchtower.checkers.tcp import check_tcp
 from watchtower.repositories.base import MonitorRepository
-from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse, MonitorState
 
 
 class TargetNotAllowedError(Exception):
@@ -24,11 +24,17 @@ ALLOWED_TARGETS = {
 }
 
 
+def allowed_http_target(monitor: MonitorCreate) -> bool:
+    return monitor.url.scheme in ("http", "https") and str(monitor.url) in ALLOWED_TARGETS
+
+
 class MonitorService:
     def __init__(self, repository: MonitorRepository):
         self._repository = repository
 
     def create_monitor(self, monitor: MonitorCreate) -> MonitorResponse:
+        if not allowed_http_target(monitor):
+            raise TargetNotAllowedError()
         return self._repository.create(monitor)
 
     def get_monitors(self) -> list[MonitorResponse]:
@@ -37,7 +43,13 @@ class MonitorService:
     def get_monitor(self, monitor_id: int) -> MonitorResponse | None:
         return self._repository.get_by_id(monitor_id)
 
-    def update_monitor(self, monitor_id: int, monitor: MonitorCreate) -> MonitorResponse | None:
+    def update_monitor(self, monitor_id: int, monitor: MonitorCreate | MonitorState) -> MonitorResponse | None:
+        if isinstance(monitor, MonitorCreate) and not allowed_http_target(monitor):
+            # Allow legacy configuration edits only while the stored target still matches.
+            updated = self._repository.update(monitor_id, monitor, require_same_target=True)
+            if updated is None and self.get_monitor(monitor_id) is not None:
+                raise TargetNotAllowedError()
+            return updated
         return self._repository.update(monitor_id, monitor)
 
     def delete_monitor(self, monitor_id: int) -> bool:
@@ -68,7 +80,8 @@ def check_target(monitor: MonitorResponse, execution_id: UUID) -> MonitorCheckRe
         result = check_tcp(monitor.url.host, monitor.url.port)
         status_code = None
     else:
-        result = check_http(url)
+        result = check_http(url, timeout=monitor.timeout_seconds, method=monitor.method,
+                            expected_status_code=monitor.expected_status_code)
         status_code = result.status_code
 
     return MonitorCheckResponse(
