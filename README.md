@@ -440,6 +440,7 @@ Incident opening, resolution and authenticated test requests create pending
 notification rows. The sender is separate from Uvicorn and the scheduler.
 Compose starts `notifications` automatically. To run the sender natively:
 
+
 ```sh
 cd apps/api
 python -m alembic upgrade head
