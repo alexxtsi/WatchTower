@@ -16,6 +16,16 @@ class TelegramConfig:
 
 
 @dataclass(frozen=True)
+class TelegramConfig:
+    bot_token: str | None
+    chat_id: str | None
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.bot_token and self.chat_id)
+
+
+@dataclass(frozen=True)
 class AuthConfig:
     session_secure: bool
     session_cookie_name: str
