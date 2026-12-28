@@ -71,3 +71,16 @@ def test_http_network_errors(
     assert result.error == expected_error
     assert result.status_code is None
     assert result.elapsed_ms >= 0
+
+
+@pytest.mark.parametrize("status,healthy", [(204, False), (404, True)])
+def test_head_exact_status_and_timeout(status, healthy):
+    def respond(request):
+        assert request.method == "HEAD"
+        assert request.extensions["timeout"]["read"] == 7
+        return httpx.Response(status)
+
+    result = check_http("https://example.com", timeout=7, method="HEAD",
+                        expected_status_code=404, transport=httpx.MockTransport(respond))
+    assert result.healthy is healthy
+    assert result.status_code == status

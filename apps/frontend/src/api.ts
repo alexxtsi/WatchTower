@@ -1,16 +1,13 @@
 import { Injectable } from '@angular/core';
+import type { MonitorConfig } from './monitor-config';
 
-export interface Monitor {
+export interface Monitor extends MonitorConfig {
   id: number;
-  name: string;
-  url: string;
-  interval_seconds: number;
-  enabled: boolean;
   status: string;
   next_due_at: string | null;
   paused_at: string | null;
   last_checked_at: string | null;
-  failure_threshold: number;
+  last_elapsed_ms: number | null;
 }
 
 export interface Observation {
@@ -111,16 +108,20 @@ export class WatchTowerApi {
     return this.request<Monitor[]>(this.monitorsUrl);
   }
 
-  createMonitor(monitor: Omit<Monitor, 'id' | 'status' | 'next_due_at' | 'paused_at' | 'last_checked_at'>): Promise<Monitor> {
+  createMonitor(monitor: MonitorConfig): Promise<Monitor> {
     return this.request<Monitor>(this.monitorsUrl, 'POST', monitor, true);
   }
 
-  updateMonitor(id: number, monitor: Omit<Monitor, 'id' | 'status' | 'next_due_at' | 'paused_at' | 'last_checked_at'>): Promise<Monitor> {
+  updateMonitor(id: number, monitor: MonitorConfig): Promise<Monitor> {
     return this.request<Monitor>(`${this.monitorsUrl}/${id}`, 'PUT', monitor, true);
   }
 
   deleteMonitor(id: number): Promise<void> {
     return this.request<void>(`${this.monitorsUrl}/${id}`, 'DELETE', undefined, true);
+  }
+
+  setEnabled(id: number, enabled: boolean): Promise<Monitor> {
+    return this.request<Monitor>(`${this.monitorsUrl}/${id}`, 'PATCH', { enabled }, true);
   }
 
   runCheck(id: number): Promise<Observation> {
@@ -191,6 +192,8 @@ export class WatchTowerApi {
     if (!response.ok) {
       const message = typeof data === 'object' && typeof data?.detail === 'string'
         ? data.detail
+        : response.status === 422 && Array.isArray(data?.detail)
+          ? `Invalid monitor configuration: ${data.detail.map((e: { loc: string[] }) => e.loc.at(-1)).join(', ')}.`
         : typeof data === 'string' && data.trim()
           ? data.slice(0, 200)
           : `Request failed (${response.status}).`;

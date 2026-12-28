@@ -3,11 +3,10 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from watchtower.dependencies import get_current_session, get_monitor_service, require_csrf
-from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse
+from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse, MonitorState
 from watchtower.services.monitor_service import (
     MonitorPausedError,
     MonitorService,
-    TargetNotAllowedError,
 )
 
 
@@ -58,6 +57,14 @@ def delete_monitor(monitor_id: int, service: Service, session: CsrfSession):
         raise not_found()
 
 
+@router.patch("/{monitor_id}")
+def set_monitor_state(monitor_id: int, state: MonitorState, service: Service, session: CsrfSession) -> MonitorResponse:
+    updated = service.update_monitor(monitor_id, state)
+    if updated is None:
+        raise not_found()
+    return updated
+
+
 @router.post("/{monitor_id}/check")
 def run_monitor_check(
     monitor_id: int,
@@ -68,8 +75,6 @@ def run_monitor_check(
         result = service.run_check(monitor_id)
     except MonitorPausedError as exc:
         raise HTTPException(status_code=409, detail="Monitor is paused") from exc
-    except TargetNotAllowedError as exc:
-        raise HTTPException(status_code=403, detail="Monitoring target is not allowed") from exc
     if result is None:
         raise not_found()
     return result

@@ -135,7 +135,7 @@ def test_concurrent_incident_creation_is_unique(monitor):
         assert db.scalar(select(func.count()).select_from(incidents).where(incidents.c.status == "active")) == 1
 
 
-def test_out_of_order_success_does_not_reopen_resolved_incident(monitor):
+def test_out_of_order_success_does_not_resolve_active_incident(monitor):
     repo = SqlMonitorRepository(engine)
     now = utc()
     failures = [failed_result(monitor, now + timedelta(seconds=i)) for i in range(3)]
@@ -145,7 +145,8 @@ def test_out_of_order_success_does_not_reopen_resolved_incident(monitor):
     old_success = successful_result(monitor, now - timedelta(seconds=1))
     record(repo, old_success)
     with engine.connect() as db:
-        assert db.scalar(select(func.count()).select_from(incidents).where(incidents.c.status == "active")) == 0
+        assert db.scalar(select(func.count()).select_from(incidents).where(incidents.c.status == "active")) == 1
+        assert db.scalar(select(func.count()).select_from(incidents).where(incidents.c.status == "resolved")) == 0
 
 
 def test_paused_monitor_does_not_open_incident(monitor):

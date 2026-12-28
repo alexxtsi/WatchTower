@@ -5,6 +5,8 @@ from time import sleep
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_HEAD(self):
+        self.do_GET()
 
     def do_GET(self):
 

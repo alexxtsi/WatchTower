@@ -1,11 +1,12 @@
 
-import socket
 from unittest.mock import MagicMock
 
 import pytest
+from watchtower.schemas import MonitorCreate
 
 
 BASE_URL = "/api/v1/monitors"
+TARGET = "http://127.0.0.1:8000/healthy"
 
 
 def test_health_endpoint(client):
@@ -25,7 +26,7 @@ def test_get_empty_monitors(client):
 def test_create_monitor(client):
     payload = {
         "name": "Google",
-        "url": "https://google.com",
+        "url": TARGET,
         "interval_seconds": 120,
         "enabled": False
     }
@@ -38,7 +39,7 @@ def test_create_monitor(client):
 
     assert data["id"] == 1
     assert data["name"] == "Google"
-    assert data["url"] == "https://google.com/"
+    assert data["url"] == TARGET
     assert data["interval_seconds"] == 120
     assert data["enabled"] is False
     assert data["status"] == "pending"
@@ -47,7 +48,7 @@ def test_create_monitor(client):
 def test_created_monitor_is_retrievable(client):
     payload = {
         "name": "Google",
-        "url": "https://google.com"
+        "url": TARGET
     }
 
     create_response = client.post(
@@ -68,7 +69,7 @@ def test_create_multiple_monitors(client):
         BASE_URL,
         json={
             "name": "Google",
-            "url": "https://google.com"
+            "url": TARGET
         }
     )
 
@@ -76,7 +77,7 @@ def test_create_multiple_monitors(client):
         BASE_URL,
         json={
             "name": "Facebook",
-            "url": "https://facebook.com"
+            "url": TARGET
         }
     )
 
@@ -156,6 +157,18 @@ def test_unknown_endpoint(client):
     assert response.status_code == 404
 
 
+@pytest.mark.parametrize("field,value", [
+    ("description", "x" * 1001), ("method", "POST"), ("timeout_seconds", 0),
+    ("timeout_seconds", 31), ("expected_status_code", 99), ("expected_status_code", 600),
+])
+def test_invalid_http_configuration(client, field, value):
+    settings = {"name": "Test", "url": TARGET}
+    path = BASE_URL + "/" + str(client.post(BASE_URL, json=settings).json()["id"])
+    before = client.get(path).json()
+    assert client.put(path, json={**settings, field: value}).status_code == 422
+    assert client.get(path).json() == before
+
+
 def test_unsupported_http_method(client):
     response = client.post("/health/live")
 
@@ -171,7 +184,7 @@ def test_check_nonexistent_monitor(client):
     assert response.json()["detail"] == "Monitor not found"
 
 
-def test_check_disallowed_target(client, monkeypatch):
+def test_check_disallowed_target(client, repository, monkeypatch):
 
     # Arrange
     mock_checker = MagicMock()
@@ -188,8 +201,10 @@ def test_check_disallowed_target(client, monkeypatch):
         }
     )
     
-    assert response.status_code == 201
-    monitor_id = response.json()["id"]
+    assert response.status_code == 403
+    assert client.get(BASE_URL).json() == []
+    legacy = repository.create(MonitorCreate(name="Legacy", url="https://example.com"))
+    monitor_id = legacy.id
 
     # Act
     response = client.post(
