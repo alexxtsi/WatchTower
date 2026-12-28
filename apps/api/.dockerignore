@@ -1,7 +1,6 @@
 *
 !requirements.txt
 !watchtower/
-!labs/
 !alembic.ini
 !migrations/
 **/__pycache__/

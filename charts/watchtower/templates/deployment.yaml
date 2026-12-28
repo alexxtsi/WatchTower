@@ -50,7 +50,7 @@ spec:
                 name: {{ .Values.databaseSecret | quote }}
           ports:
             - name: http
-              containerPort: 8000
+              containerPort: 8001
           livenessProbe:
             httpGet:
               path: /health/live
@@ -60,12 +60,3 @@ spec:
               path: /health/ready
               port: http
             timeoutSeconds: 5
-        # MonitorService currently allows only the loopback lab endpoints.
-        - name: http-target
-          image: {{ .Values.image | quote }}
-          command: ["python", "labs/http_target.py"]
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-            capabilities:
-              drop: ["ALL"]

@@ -1,0 +1,22 @@
+http:
+  routers:
+    api:
+      entryPoints: [web]
+      rule: "Path(`/api`) || PathPrefix(`/api/`) || Path(`/health/live`) || Path(`/health/ready`)"
+      priority: 100
+      service: api
+    frontend:
+      entryPoints: [web]
+      rule: "PathPrefix(`/`)"
+      priority: 1
+      service: frontend
+
+  services:
+    api:
+      loadBalancer:
+        servers:
+          - url: http://api:8001
+    frontend:
+      loadBalancer:
+        servers:
+          - url: http://frontend:8080

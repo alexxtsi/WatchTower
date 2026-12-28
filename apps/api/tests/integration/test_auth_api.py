@@ -4,9 +4,11 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import delete
 
 from watchtower.database import engine
 from watchtower.main import create_app
+from watchtower.models import notification_deliveries
 from watchtower.repositories.auth import SqlAuthRepository
 from watchtower.security.passwords import hash_password
 
@@ -124,3 +126,35 @@ def test_monitor_mutation_requires_csrf(client):
         headers={"X-CSRF-Token": csrf_token},
     )
     assert deleted.status_code == 204
+
+
+def test_notification_test_queues_delivery_with_csrf(client, monkeypatch):
+    monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "synthetic-token")
+    monkeypatch.setenv("TELEGRAM_CHAT_ID", "synthetic-chat")
+
+    def unexpected_delivery(_engine):
+        pytest.fail("Only the notification processor should attempt delivery")
+
+    monkeypatch.setattr("watchtower.notifications.delivery.deliver_pending", unexpected_delivery)
+    path = "/api/v1/notifications/test"
+    assert client.post(path).status_code == 401
+
+    login = client.post(
+        "/api/v1/auth/login",
+        json={"username": USERNAME, "password": PASSWORD},
+        headers={"Origin": TRUSTED_ORIGIN},
+    )
+    assert login.status_code == 200
+    assert client.post(path).status_code == 403
+    queued = client.post(path, headers={"X-CSRF-Token": login.json()["csrf_token"]})
+    assert queued.status_code == 202
+
+    record = queued.json()
+    try:
+        assert record["status"] == "pending"
+        assert record["attempt_count"] == 0
+        history = client.get("/api/v1/notifications").json()["notifications"]
+        assert record in history
+    finally:
+        with engine.begin() as db:
+            db.execute(delete(notification_deliveries).where(notification_deliveries.c.id == record["id"]))

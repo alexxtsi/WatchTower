@@ -1,96 +1,162 @@
 # WatchTower
 
-WatchTower v0.1.0 is a local dashboard for manual HTTP and TCP monitoring.
-Angular talks to FastAPI through a development proxy. PostgreSQL stores monitor
-settings, the latest status and check history. See the [Sprint 1 board](docs/sprint-1.md).
+WatchTower monitors HTTP and TCP targets. Angular talks to FastAPI, and
+PostgreSQL stores monitors, check history, incidents and notification delivery
+state. See the [Sprint 2 backlog](docs/sprint-2.md) and the
+[Compose architecture](docs/decisions/wt-206-compose.md).
+
+## Run the full stack with Compose (WT-206)
+
+Use Docker with a current Compose v2 plugin. From the repository root, create
+the root `.env` if you don't already have one:
+
+```sh
+test -f .env || (umask 077; cp .env.example .env)
+```
+
+Set distinct `POSTGRES_USER` and `POSTGRES_APP_USER` names and fill in both
+passwords. For an existing volume, keep the database name, roles, passwords and
+Compose project name that created it. The new bootstrap runs only on an empty
+volume. It does not change existing passwords or copy a native database.
+
+The example uses loopback HTTP at `http://127.0.0.1:8080` and explicitly sets
+`WT_SESSION_SECURE=false` for local HTTP. Add those settings if reusing an older
+`.env`. If changing `WT_TRAEFIK_PORT`, update `WT_TRUSTED_ORIGINS` and use that
+exact origin in the browser. Leave both Telegram values blank to disable
+delivery, or set both to enable it. The full stack reads the root `.env`;
+`apps/api/.env` is for native development.
+
+```sh
+docker compose config --quiet
+docker compose config --services
+docker compose build
+docker run --rm --network none --entrypoint sh watchtower-api:local \
+   -ec 'test ! -e /app/labs && test ! -e /app/tests'
+docker compose up -d --wait --wait-timeout 120
+docker compose ps -a
+```
+
+The configured services should be `db`, `migrate`, `api`, `scheduler`,
+`notifications`, `frontend` and `traefik`. The image check should exit silently
+with status `0`. `migrate` should be `Exited (0)` and the other services healthy.
+PostgreSQL must be healthy before Alembic runs, and FastAPI, the scheduler and
+the notification processor wait for Alembic to succeed. If startup fails, check
+`docker compose logs db migrate` before proceeding.
+
+If an older volume may have been initialized without the app role, check for it:
+
+```sh
+docker compose up -d --wait db
+docker compose exec db sh -c 'psql -X -U "$POSTGRES_USER" -d "$POSTGRES_DB" -c "\du"'
+```
+
+Only if the configured app role is absent, apply the bootstrap and retry startup:
+
+```sh
+docker compose exec db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/01-watchtower-app.sql'
+docker compose up -d --wait --wait-timeout 120
+```
+
+For a new database, provision the operator once. Use the existing operator
+account if one is already provisioned:
+
+```sh
+docker compose exec api python -m watchtower.provision_operator
+```
+
+Open [WatchTower](http://127.0.0.1:8080). Verify routing and host port bindings
+from the repository root (adjust the port if configured differently):
+
+```sh
+curl -fsS http://127.0.0.1:8080/ -o /dev/null
+curl -fsS http://127.0.0.1:8080/health/live
+curl -fsS http://127.0.0.1:8080/health/ready
+curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/v1/auth/session
+docker inspect --format '{{.Name}} {{json .HostConfig.PortBindings}}' $(docker compose ps -q)
+```
+
+Expect the dashboard HTML, liveness `ok`, readiness `ready`, and `401` for an
+unauthenticated session. Only Traefik should have a host port binding.
+
+1. Sign in and confirm the monitor form starts with an empty **Target URL**
+   field. If an allowed target is reachable from the check processes, verify
+   **Run Now** and a scheduled run in **History** after one interval.
+2. With the browser signed in, run
+   `fetch('/api/v1/auth/logout', {method: 'POST'}).then(r => r.status)` in the
+   browser console. Expect `403` and a still-valid session. Use the dashboard's
+   logout button to verify the CSRF-protected request succeeds.
+3. If Telegram is configured, click **Send test notification**. The API queues
+   one row; the notification processor should mark it Sent and deliver one
+   message to the configured chat.
+4. Verify that an existing monitor and its history survive a database restart
+   and a full shutdown/recreation. In a fresh deployment, use a temporary
+   paused monitor to verify the configuration persists.
+
+   ```sh
+   docker compose restart db
+   curl -fsS --retry 10 --retry-delay 2 http://127.0.0.1:8080/health/ready
+   ```
+
+   Reload the dashboard and verify the same monitor and prior history. Then run:
+
+   ```sh
+   docker compose down
+   docker compose up -d --wait --wait-timeout 120
+   ```
+
+   Verify the same monitor and history again. `docker compose down` removes
+   containers and networks while preserving `watchtower_postgres`. Do not add
+   `--volumes`. For an upgrade, use `docker compose down --remove-orphans`, then
+   `docker compose up -d --build --wait --wait-timeout 120` so Alembic runs
+   before the new application containers start. `--remove-orphans` also removes
+   retired containers from this Compose project. Existing monitor data is
+   preserved; pause monitors that depend on the retired fixture before the
+   upgrade if you want to avoid failed checks and incident alerts.
+
+The API regression test covers authentication, CSRF and enqueue-only test
+notifications. From `apps/api`, with the virtual environment active and
+connection settings for a migrated **disposable test database**:
+
+```sh
+WT_TEST_POSTGRES=1 python -m pytest -q tests/integration/test_auth_api.py -k notification_test_queues_delivery_with_csrf
+```
 
 ## Run locally
 
 ### Local PostgreSQL container
 
-The repository includes an optional standalone PostgreSQL 17 development service.
-It does not alter or copy the native PostgreSQL database.
-
-From the repository root, initialize the example environment:
-
-```sh
-cp .env.example .env
-```
-
-Replace both example passwords in `.env`. Then start and verify the database:
+To run the API and dashboard natively with containerized PostgreSQL, use the
+same root `.env` and run only `db` with the development overlay. Stop the full
+stack with `docker compose down` first if it's running. The default localhost
+port is `5432`; set `WT_DEV_DB_PORT=5433` in the root `.env` if native PostgreSQL
+already uses `5432`.
 
 ```sh
-docker compose up -d db
-docker compose ps
-docker compose exec db pg_isready -U watchtower_admin -d watchtower
+docker compose -f compose.yaml -f compose.dev.yaml config --quiet
+docker compose -f compose.yaml -f compose.dev.yaml up -d --wait db
+docker compose -f compose.yaml -f compose.dev.yaml port db 5432
 ```
 
-The last command should report `accepting connections`. The bootstrap creates
-`watchtower_app` as a non-superuser role with database and public-schema access
-for Alembic migrations and application CRUD.
+The last command should show `127.0.0.1:5432` or the configured development port.
 
-Configure native API access from `apps/api/.env` by setting:
+Set the following in `apps/api/.env`, using your selected host port and
+the application role credentials:
 
 ```text
 DB_HOST=127.0.0.1
-DB_PORT=5433
+DB_PORT=5432
 DB_NAME=watchtower
 DB_USER=watchtower_app
 DB_PASSWORD=<container app password>
 ```
 
-Alternatively, use one `DATABASE_URL` value in `apps/api/.env`:
-
-```text
-DATABASE_URL=postgresql+psycopg://watchtower_app:<container app password>@127.0.0.1:5433/watchtower
-```
-
-`DATABASE_URL` takes precedence over `DB_*`. Native PostgreSQL configuration
-remains available by removing `DATABASE_URL` and restoring the native host,
-port and credentials. No existing database is copied automatically.
-
-Run migrations and start the native API separately:
+`DATABASE_URL`, if set, takes precedence over `DB_*`. Apply migrations from
+the native API environment as described below. When done with PostgreSQL-only
+development, remove its container without deleting data:
 
 ```sh
-cd apps/api
-python -m alembic upgrade head
-python -m uvicorn watchtower.main:app
+docker compose -f compose.yaml -f compose.dev.yaml down
 ```
-
-Stop the container without deleting data:
-
-```sh
-docker compose stop db
-```
-
-Start it again with:
-
-```sh
-docker compose start db
-```
-
-To remove the container but preserve data:
-
-```sh
-docker compose down
-```
-
-To verify persistence, create or update a monitor, stop/start the database,
-restart the API, and confirm the data remains through the dashboard. The named
-volume `watchtower_postgres` stores the container database data.
-
-To completely delete local container data, the explicit destructive command is:
-
-```sh
-docker compose down -v
-```
-
-Do not run it unless containerized test data is disposable.
-
-Tested with Python 3.10, PostgreSQL 14, Node 22 and npm 10. Keep both servers
-on loopback. Login is not wired yet; setup provisions the operator account for
-the upcoming auth slice. Anyone with API access can change or delete all
-monitors. Use only lab data and keep credentials out of URLs.
 
 ### Authentication setup
 
@@ -126,8 +192,8 @@ Sessions expire 24 hours after creation or 60 minutes after last activity,
 whichever comes first. Invalid or missing sessions return 401; failed CSRF
 validation returns 403.
 
-1. From a PostgreSQL administrator account, create a dedicated login and empty
-   database. The password prompt keeps the password out of shell history.
+1. If using native PostgreSQL instead of the container, create a dedicated
+   login and database from a PostgreSQL administrator account:
 
    ```sh
    createuser --pwprompt watchtower_app
@@ -135,7 +201,8 @@ validation returns 403.
    ```
 
 2. From the repository root, set up the API. Edit the ignored `.env` file to
-   match the connection and password. The database owner runs migrations.
+   match the connection and password. Set `WT_SESSION_SECURE=false` and
+   `WT_TRUSTED_ORIGINS=http://127.0.0.1:4200` for local HTTP development.
 
    ```sh
    cd apps/api
@@ -147,74 +214,83 @@ validation returns 403.
    python -m alembic upgrade head
    # Run once from an admin shell; enter the password at hidden prompts.
    python -m watchtower.provision_operator
-   python -m uvicorn watchtower.main:app
+   python -m uvicorn watchtower.main:app --port 8001
    ```
 
-3. In a second terminal at the repository root, run the fixture.
-
-   ```sh
-   python3 apps/api/labs/http_target.py
-   ```
-
-4. In a third terminal at the repository root, start the dashboard.
+3. In a second terminal at the repository root, start the dashboard.
 
    ```sh
    cd apps/frontend
    npm ci
    npm run build
-   npm start
+   npm start -- --host 127.0.0.1
    ```
 
-Open [WatchTower](http://localhost:4200) and [API docs](http://127.0.0.1:8000/docs).
-The proxy forwards `/api/**` to port 8000. The build output is in
+Open [WatchTower](http://127.0.0.1:4200) and [API docs](http://127.0.0.1:8001/docs).
+The proxy forwards `/api/**` to port 8001. The build output is in
 `apps/frontend/dist/watchtower/browser`.
 
-## Five-minute demo
-
-1. Name a monitor **Lab**, choose the healthy endpoint, click **Add monitor**,
-   then **Run Now**. Expect **up**, HTTP 200, a duration and a timestamp.
-2. Use **Edit** and **Save changes** to switch to each target below, then run
-   once per target. A changed URL resets the current status to pending.
-3. Reload and select **History**. Each run has one row, newest first, including
-   its original URL. Stop and restart Uvicorn to check persistence.
-4. **Delete** asks for confirmation and permanently removes the monitor and
-   its history together.
-
-| Allowed target | Expected result |
-| --- | --- |
-| `http://127.0.0.1:8081/healthy` | Up, HTTP 200 |
-| `http://127.0.0.1:8081/unavailable` | Down, HTTP 503 |
-| `http://127.0.0.1:8081/slow` | Down, timeout after about 3 seconds |
-| `http://127.0.0.1:8081/unknown` | Down, HTTP 404 |
-| `tcp://127.0.0.1:8081` | Up with the fixture running, connection refused when stopped |
+See [native development check targets](docs/sprint-2.md#check-targets-in-native-development)
+for a way to exercise the checkers locally.
 
 ## API and verification
 
 The collection is `/api/v1/monitors`. GET lists monitors and POST creates one
-from `{"name":"Lab","url":"tcp://127.0.0.1:8081"}`. GET, PUT (full replacement)
+from `name` and `url` fields. GET, PUT (full replacement)
 and DELETE operate on `/{id}`. POST `/{id}/check` starts a new execution on
 each request. A unique execution UUID identifies its single persisted result.
 GET `/{id}/history?limit=20` returns 1–100 results at most. Timestamps use UTC.
 Enabled monitors run automatically at their configured interval (10–3600 seconds)
 when the separate scheduler is running. Run Now remains available independently.
 
-The API accepts HTTP, HTTPS and TCP settings. Only the exact normalized lab
-targets above can run. Redirects are disabled. A blocked target returns 403
-without opening a connection or recording a result. Missing monitors return
-404, invalid input 422 and unavailable storage 503. Errors use FastAPI's
-`detail` field. A completed unhealthy check returns 200 with `healthy: false`.
+The API accepts HTTP, HTTPS and TCP settings, but execution still requires an
+exact match in the [server allowlist](apps/api/watchtower/services/monitor_service.py).
+The current policy only allows specific loopback URLs on port 8000. The full
+Compose stack supplies no listener there; without a reachable allowed target,
+checks cannot succeed. Redirects are disabled. A blocked Run Now request returns
+403 without opening a connection or recording a result. Missing monitors return
+404, invalid input 422 and unavailable storage 503. Errors use FastAPI's `detail`
+field. A completed unhealthy check returns 200 with `healthy: false`.
 
-From `apps/api` with the virtual environment active and the five DB variables
-configured for a **disposable test database**, run the following checks.
+Run the backend checks from `apps/api` with the virtual environment active and
+the DB variables configured for a **disposable test database**. The scheduler
+suite creates isolated PostgreSQL schemas, so use a test role that owns the
+test database or has `CREATE` on it. Access to the `public` schema alone is
+insufficient.
+
+For the Compose PostgreSQL service, create a separate test database once
+from the repository root while `db` is running:
+
+```sh
+docker compose exec db sh -ec 'createdb -U "$POSTGRES_USER" -O "$POSTGRES_APP_USER" watchtower_test'
+```
+
+For native PostgreSQL, run `createdb --owner=watchtower_app watchtower_test`
+as a PostgreSQL administrator on the same server the API uses. In `apps/api`,
+keep `DB_HOST`, `DB_PORT`, `DB_USER` and `DB_PASSWORD` set for that server.
+This command overrides `DATABASE_URL` and `DB_NAME` for the migration and
+tests only:
+
+```sh
+(
+  export DATABASE_URL= DB_NAME=watchtower_test
+  python -m alembic upgrade head &&
+    WT_TEST_POSTGRES=1 python -m pytest -xq --tb=short \
+      tests/integration/test_dashboard.py tests/integration/test_scheduler.py
+)
+```
+
+For full backend verification, point your connection settings at the
+disposable database before running:
 
 ```sh
 python -m alembic upgrade head
 python -m alembic check
 WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_due_slot.py tests/unit/test_pause_repository.py tests/unit/test_incident_policy.py tests/unit/test_telegram_notifications.py tests/integration/test_scheduler.py tests/integration/test_incidents.py tests/integration/test_notifications.py
 WT_TEST_POSTGRES=1 python -m pytest -q
-curl -f http://127.0.0.1:8000/health/live
-curl -f http://127.0.0.1:8000/health/ready
-curl -f http://127.0.0.1:8000/openapi.json -o /dev/null
+curl -f http://127.0.0.1:8001/health/live
+curl -f http://127.0.0.1:8001/health/ready
+curl -f http://127.0.0.1:8001/openapi.json -o /dev/null
 ```
 
 Without `WT_TEST_POSTGRES=1`, pytest skips the live database test. The API
@@ -254,10 +330,9 @@ python -m alembic check
 python -m watchtower.scheduler --poll-seconds 1
 ```
 
-Each process runs one check at a time and polls when idle. Run the lab fixture
-on the scheduler's loopback interface; the same exact target allowlist and
-HTTP/TCP timeouts apply as for Run Now. Ctrl-C or SIGTERM finishes in-flight
-work before exit. Uvicorn does not start a scheduler.
+Each process runs one check at a time and polls when idle. The scheduler
+applies the same target allowlist and HTTP/TCP timeouts as Run Now. Ctrl-C or
+SIGTERM finishes in-flight work before exit. Uvicorn does not start a scheduler.
 
 * **Cadence:** New, migrated and re-enabled monitors first run one interval
   later. Changing the interval or URL starts a fresh cadence. A name edit or
@@ -350,7 +425,8 @@ opening time, recovery time, duration and failure reason.
 
 ## Telegram notifications (WT-205)
 
-Configure the optional Telegram integration in `apps/api/.env`:
+Configure the optional Telegram integration in the root `.env` for Compose or
+`apps/api/.env` for native development:
 
 ```text
 TELEGRAM_BOT_TOKEN=<bot token>
@@ -360,8 +436,10 @@ TELEGRAM_CHAT_ID=<chat id>
 Leave both values blank to disable Telegram. The bot token is never stored in
 notification rows or returned by API/UI responses.
 
-Incident opening and resolution create pending notification rows. The sender
-process is separate from Uvicorn and scheduler execution:
+Incident opening, resolution and authenticated test requests create pending
+notification rows. The sender is separate from Uvicorn and the scheduler.
+Compose starts `notifications` automatically. To run the sender natively:
+
 
 ```sh
 cd apps/api
@@ -395,10 +473,11 @@ WT_TEST_POSTGRES=1 python -m pytest -q tests/unit/test_telegram_notifications.py
 
 Use a kubeconfig pointing to your RKE2 cluster and a PostgreSQL database
 reachable from its Pods. Run these commands from the repository root.
-Replace the example registry with one your nodes can pull from.
+Replace the example registry with one your nodes can pull from and use a new
+image tag for this build. The chart expects the API image to listen on port 8001.
 
 ```bash
-IMAGE=alextsi037/team/watchtower:0.1.0
+IMAGE=alextsi037/team/watchtower:wt-207
 docker build -t "$IMAGE" apps/api
 docker push "$IMAGE"
 kubectl create namespace watchtower
@@ -406,8 +485,7 @@ kubectl create namespace watchtower
 
 Prepare a private file outside the repository using the five keys in
 [apps/api/.env.example](apps/api/.env.example). Set DB_HOST to the PostgreSQL
-service DNS name or external hostname. Use plain KEY=value lines without
-quotes. The lab server shares the API Pod and listens only on loopback.
+service DNS name or external hostname. Use plain KEY=value lines without quotes.
 
 ```bash
 kubectl -n watchtower create secret generic watchtower-db \
@@ -425,5 +503,5 @@ Helm using an existing pull Secret in the same namespace. To reuse a database
 Secret with another name, set `--set databaseSecret=my-secret`.
 
 The chart runs the Alembic upgrade as an init container before starting the
-API. Use a database role with schema creation rights. The chart serves only
-the API and fixture. Keep this unauthenticated deployment private.
+API. Use a database role with schema creation rights. The chart deploys the API
+only; the full application runs under Compose.

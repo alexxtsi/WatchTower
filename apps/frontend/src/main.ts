@@ -11,10 +11,6 @@ import {
   WatchTowerApi,
 } from './api';
 
-const targets = ['healthy', 'unavailable', 'slow', 'unknown']
-  .map(path => 'http://127.0.0.1:8000/' + path)
-  .concat('tcp://127.0.0.1:8000');
-
 type AuthState = 'checking' | 'signed-out' | 'signed-in';
 
 @Component({
@@ -24,7 +20,6 @@ type AuthState = 'checking' | 'signed-out' | 'signed-in';
 })
 class Dashboard {
   private readonly api = new WatchTowerApi();
-  readonly targets = targets;
   authState: AuthState = 'checking';
   username = '';
   loginUsername = '';
@@ -32,7 +27,7 @@ class Dashboard {
   monitors: Monitor[] = [];
   editing?: Monitor;
   name = '';
-  url = targets[0];
+  url = '';
   failureThreshold = 3;
   selected?: Monitor;
   history: Observation[] = [];
@@ -139,7 +134,7 @@ class Dashboard {
   edit(m?: Monitor) {
     this.editing = m;
     this.name = m?.name ?? '';
-    this.url = m?.url ?? targets[0];
+    this.url = m?.url ?? '';
     this.failureThreshold = m?.failure_threshold ?? 3;
   }
 
@@ -148,7 +143,7 @@ class Dashboard {
     this.perform(async () => {
       const monitor = {
         name: this.name.trim(),
-        url: this.url,
+        url: this.url.trim(),
         interval_seconds: m?.interval_seconds ?? 60,
         enabled: m?.enabled ?? true,
         failure_threshold: this.failureThreshold

@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
 from watchtower.config import get_telegram_config
 from watchtower.database import engine
@@ -31,13 +31,5 @@ def notification_history(session: Session) -> dict:
 def send_test_notification(session: CsrfSession) -> NotificationResponse:
     config = get_telegram_config()
     if not config.configured:
-        from fastapi import HTTPException
         raise HTTPException(status_code=409, detail="Telegram is not configured")
-    record = repository().create_test("WatchTower Telegram test notification")
-    from watchtower.notifications.delivery import deliver_pending
-    deliver_pending(engine)
-    latest = next(
-        (item for item in repository().list() if item.id == record.id),
-        record,
-    )
-    return latest
+    return repository().create_test("WatchTower Telegram test notification")
