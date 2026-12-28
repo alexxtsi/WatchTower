@@ -2,6 +2,9 @@ import os
 from dataclasses import dataclass
 
 
+OPERATOR_USERNAME = "operator"
+
+
 @dataclass(frozen=True)
 class TelegramConfig:
     bot_token: str | None

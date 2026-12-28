@@ -1,4 +1,6 @@
-from fastapi import FastAPI
+from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -30,6 +32,16 @@ def create_app(
     @app.exception_handler(SQLAlchemyError)
     async def database_error(request, exc):
         return JSONResponse(status_code=503, content={"detail": "Database unavailable"})
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        if request.scope.get("endpoint") is auth.login:
+            return JSONResponse(
+                status_code=422,
+                content={"detail": "Invalid login request"},
+                headers={"Cache-Control": "no-store"},
+            )
+        return await request_validation_exception_handler(request, exc)
 
     app.include_router(health.router)
     app.include_router(auth.router)

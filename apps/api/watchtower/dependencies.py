@@ -34,8 +34,8 @@ def require_csrf(
     current_session: Annotated[dict, Depends(get_current_session)],
     x_csrf_token: Annotated[str | None, Header(alias="X-CSRF-Token")] = None,
 ) -> dict:
-    if not x_csrf_token:
-        raise HTTPException(status_code=403, detail="CSRF validation failed")
-    if not hmac.compare_digest(x_csrf_token, current_session["csrf_token"]):
+    if not x_csrf_token or not hmac.compare_digest(
+        x_csrf_token.encode("utf-8"), current_session["csrf_token"].encode("utf-8")
+    ):
         raise HTTPException(status_code=403, detail="CSRF validation failed")
     return current_session

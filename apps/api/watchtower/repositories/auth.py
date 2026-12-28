@@ -1,10 +1,11 @@
 from datetime import datetime, timedelta
 from typing import Any
 
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import case, delete, func, insert, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Engine
 
-from watchtower.models import auth_sessions, users
+from watchtower.models import auth_login_window, auth_sessions, users
 
 
 INACTIVITY_TIMEOUT = timedelta(minutes=60)
@@ -33,6 +34,23 @@ class SqlAuthRepository:
             row = db.execute(stmt).mappings().first()
             return dict(row) if row else None
 
+    def take_login_attempt(self, limit: int, window: timedelta) -> bool:
+        now = func.now()
+        started_at = auth_login_window.c.started_at
+        attempts = auth_login_window.c.attempts
+        expired = started_at + window <= now
+        stmt = pg_insert(auth_login_window).values(id=1, started_at=now, attempts=1)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[auth_login_window.c.id],
+            set_={
+                "started_at": case((expired, now), else_=started_at),
+                "attempts": case((expired, 1), else_=attempts + 1),
+            },
+            where=or_(expired, attempts < limit),
+        ).returning(auth_login_window.c.id)
+        with self.engine.begin() as db:
+            return db.scalar(stmt) is not None
+
     def store_session(
         self,
         token_digest: bytes,
@@ -40,7 +58,9 @@ class SqlAuthRepository:
         user_id: int,
         created_at: datetime,
         expires_at: datetime,
-    ) -> None:
+        *,
+        password_hash: str,
+    ) -> bool:
         stmt = insert(auth_sessions).values(
             token_digest=token_digest,
             csrf_token=csrf_token,
@@ -50,7 +70,25 @@ class SqlAuthRepository:
             expires_at=expires_at,
         )
         with self.engine.begin() as db:
+            # Serialize session issuance with CLI password reset.
+            account = db.scalar(select(users.c.id).where(
+                users.c.id == user_id,
+                users.c.password_hash == password_hash,
+            ).with_for_update())
+            if account is None:
+                return False
             db.execute(stmt)
+            return True
+
+    def reset_password(self, username: str, password_hash: str) -> bool:
+        with self.engine.begin() as db:
+            user_id = db.scalar(update(users).where(
+                users.c.username == username,
+            ).values(password_hash=password_hash).returning(users.c.id))
+            if user_id is None:
+                return False
+            db.execute(delete(auth_sessions).where(auth_sessions.c.user_id == user_id))
+            return True
 
     def get_session(self, token_digest: bytes, now: datetime) -> dict[str, Any] | None:
         with self.engine.begin() as db:

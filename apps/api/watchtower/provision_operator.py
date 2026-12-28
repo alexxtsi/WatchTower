@@ -6,14 +6,12 @@ from typing import Sequence
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from watchtower.config import OPERATOR_USERNAME
 from watchtower.repositories.auth import SqlAuthRepository
-from watchtower.security.passwords import hash_password
+from watchtower.security.passwords import MAX_PASSWORD_LENGTH, hash_password
 
 
-OPERATOR_USERNAME = "operator"
-
-
-def provision_operator(repository: SqlAuthRepository) -> int:
+def _prompt_password_hash() -> str:
     with warnings.catch_warnings():
         warnings.simplefilter("error", getpass.GetPassWarning)
         password = getpass.getpass("Operator password: ")
@@ -21,21 +19,25 @@ def provision_operator(repository: SqlAuthRepository) -> int:
 
     if not password:
         raise ValueError("Password must not be empty.")
+    if not 15 <= len(password) <= MAX_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be between 15 and {MAX_PASSWORD_LENGTH} characters.")
     if not hmac.compare_digest(
         password.encode("utf-8"), confirmation.encode("utf-8")
     ):
         raise ValueError("Passwords do not match.")
 
-    password_hash = hash_password(password)
-    del password, confirmation
-    return repository.create_user(OPERATOR_USERNAME, password_hash)
+    return hash_password(password)
+
+
+def provision_operator(repository: SqlAuthRepository) -> int:
+    return repository.create_user(OPERATOR_USERNAME, _prompt_password_hash())
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    arguments = sys.argv[1:] if argv is None else argv
-    if arguments:
+    arguments = list(sys.argv[1:] if argv is None else argv)
+    if arguments not in ([], ["--reset"]):
         print(
-            "This command accepts no arguments; enter the password at the prompt.",
+            "Usage: python -m watchtower.provision_operator [--reset]. Enter passwords at the prompt.",
             file=sys.stderr,
         )
         return 2
@@ -43,7 +45,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         from watchtower.database import engine
 
-        user_id = provision_operator(SqlAuthRepository(engine))
+        repository = SqlAuthRepository(engine)
+        if arguments:
+            if not repository.reset_password(OPERATOR_USERNAME, _prompt_password_hash()):
+                print("No operator account exists. Run provisioning without --reset.", file=sys.stderr)
+                return 1
+        else:
+            provision_operator(repository)
     except getpass.GetPassWarning:
         print("A terminal with hidden password input is required.", file=sys.stderr)
         return 1
@@ -55,13 +63,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         return 1
     except SQLAlchemyError:
         print(
-            "Could not provision the operator account; verify database access "
-            "and that it is not already provisioned.",
+            "Could not update the operator account; verify database access and whether it is already provisioned.",
             file=sys.stderr,
         )
         return 1
 
-    print("Operator account provisioned.")
+    print("Operator password reset; previous sessions revoked." if arguments else "Operator account provisioned.")
     return 0
 
 

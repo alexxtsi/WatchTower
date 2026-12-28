@@ -1,3 +1,5 @@
+import { Injectable } from '@angular/core';
+
 export interface Monitor {
   id: number;
   name: string;
@@ -66,6 +68,12 @@ export class ApiError extends Error {
   }
 }
 
+interface SessionResponse {
+  username: string;
+  csrf_token: string;
+}
+
+@Injectable({ providedIn: 'root' })
 export class WatchTowerApi {
   private readonly monitorsUrl = '/api/v1/monitors';
   private readonly authUrl = '/api/v1/auth';
@@ -73,13 +81,9 @@ export class WatchTowerApi {
   private readonly notificationsUrl = '/api/v1/notifications';
   private csrfToken: string | null = null;
 
-  async currentSession(): Promise<{ username: string; csrfToken: string } | null> {
+  async currentSession(): Promise<string | null> {
     try {
-      const data = await this.request<{ username: string; csrf_token: string }>(
-        `${this.authUrl}/session`
-      );
-      this.csrfToken = data.csrf_token;
-      return { username: data.username, csrfToken: data.csrf_token };
+      return this.rememberSession(await this.request<SessionResponse>(`${this.authUrl}/session`));
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         this.csrfToken = null;
@@ -89,15 +93,13 @@ export class WatchTowerApi {
     }
   }
 
-  async login(username: string, password: string): Promise<{ username: string; csrfToken: string }> {
-    const data = await this.request<{ username: string; csrf_token: string }>(
+  async login(username: string, password: string): Promise<string> {
+    const data = await this.request<SessionResponse>(
       `${this.authUrl}/login`,
       'POST',
       { username, password },
-      false
     );
-    this.csrfToken = data.csrf_token;
-    return { username: data.username, csrfToken: data.csrf_token };
+    return this.rememberSession(data);
   }
 
   async logout(): Promise<void> {
@@ -151,6 +153,15 @@ export class WatchTowerApi {
 
   clearSession(): void {
     this.csrfToken = null;
+  }
+
+  private rememberSession(data: SessionResponse): string {
+    if (typeof data?.username !== 'string' || typeof data.csrf_token !== 'string' ||
+        !data.username || !data.csrf_token) {
+      throw new ApiError(502, 'Invalid session response.');
+    }
+    this.csrfToken = data.csrf_token;
+    return data.username;
   }
 
   private async request<T>(

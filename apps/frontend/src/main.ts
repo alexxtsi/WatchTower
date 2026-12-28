@@ -1,7 +1,8 @@
-import { Component } from '@angular/core';
+import { Component, inject, OnDestroy } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { bootstrapApplication } from '@angular/platform-browser';
+import { provideRouter, RouterOutlet } from '@angular/router';
 import {
   ApiError,
   Incident,
@@ -10,20 +11,17 @@ import {
   Observation,
   WatchTowerApi,
 } from './api';
-
-type AuthState = 'checking' | 'signed-out' | 'signed-in';
+import { AuthService, requireSession } from './auth';
+import { LoginPage } from './login';
 
 @Component({
-  selector: 'wt-app',
+  selector: 'wt-dashboard',
   imports: [FormsModule, DatePipe, DecimalPipe],
   templateUrl: './dashboard.html'
 })
-class Dashboard {
-  private readonly api = new WatchTowerApi();
-  authState: AuthState = 'checking';
-  username = '';
-  loginUsername = '';
-  loginPassword = '';
+class Dashboard implements OnDestroy {
+  private readonly api = inject(WatchTowerApi);
+  protected readonly auth = inject(AuthService);
   monitors: Monitor[] = [];
   editing?: Monitor;
   name = '';
@@ -39,62 +37,19 @@ class Dashboard {
   error = '';
   readonly pauseBusy = new Set<number>();
   private refreshTimer?: ReturnType<typeof setInterval>;
+  private destroyed = false;
 
   constructor() {
     void this.initialize();
   }
 
-  async initialize() {
-    this.busy = true;
-    try {
-      const session = await this.api.currentSession();
-      if (!session) {
-        this.authState = 'signed-out';
-        return;
-      }
-      this.username = session.username;
-      this.authState = 'signed-in';
-      this.monitors = await this.api.getMonitors();
-      await this.refreshIncidents();
-      await this.refreshNotifications();
-      this.startMonitorRefresh();
-    } catch (error) {
-      if (this.authState === 'checking') {
-        this.authState = 'signed-out';
-        if (error instanceof ApiError && error.status === 404) {
-          this.error = 'Authentication service is unavailable.';
-          return;
-        }
-      }
-      this.handleRequestError(error);
-    } finally {
-      this.busy = false;
-    }
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    clearInterval(this.refreshTimer);
   }
 
-  async login() {
-    if (this.busy) return;
+  private async initialize() {
     this.busy = true;
-    this.error = '';
-    const password = this.loginPassword;
-    this.loginPassword = '';
-
-    try {
-      const session = await this.api.login(this.loginUsername.trim(), password);
-      this.username = session.username;
-      this.authState = 'signed-in';
-      this.loginUsername = '';
-      this.startMonitorRefresh();
-    } catch (error) {
-      this.error = error instanceof ApiError && error.status === 401
-        ? 'Invalid username or password.'
-        : error instanceof ApiError && error.status === 404
-          ? 'Authentication service is unavailable.'
-          : this.errorMessage(error);
-      this.busy = false;
-      return;
-    }
-
     try {
       this.monitors = await this.api.getMonitors();
       await this.refreshIncidents();
@@ -103,19 +58,14 @@ class Dashboard {
       this.handleRequestError(error);
     } finally {
       this.busy = false;
+      if (!this.destroyed && this.auth.username()) {
+        this.startMonitorRefresh();
+      }
     }
   }
 
   logout() {
-    this.perform(async () => {
-      await this.api.logout();
-      this.stopMonitorRefresh();
-      this.api.clearSession();
-      this.authState = 'signed-out';
-      this.username = '';
-      this.loginUsername = '';
-      this.resetDashboard();
-    });
+    this.perform(() => this.auth.logout());
   }
 
   async perform(action: () => Promise<void>) {
@@ -193,9 +143,8 @@ class Dashboard {
   }
 
   private startMonitorRefresh() {
-    this.stopMonitorRefresh();
     this.refreshTimer = setInterval(() => {
-      if (this.authState !== 'signed-in') return;
+      if (!this.auth.username()) return;
       void this.api.getMonitors()
         .then(monitors => { this.monitors = monitors; })
         .catch(error => {
@@ -239,42 +188,34 @@ class Dashboard {
     }
   }
 
-  private stopMonitorRefresh() {
-    if (this.refreshTimer) {
-      clearInterval(this.refreshTimer);
-      this.refreshTimer = undefined;
-    }
-  }
-
   isStale(m: Monitor): boolean {
     if (!m.enabled || m.paused_at || !m.next_due_at) return false;
     return Date.parse(m.next_due_at) < Date.now();
   }
 
   private handleRequestError(error: unknown) {
+    if (this.destroyed) return;
     if (error instanceof ApiError && error.status === 401) {
-      this.stopMonitorRefresh();
-      this.authState = 'signed-out';
-      this.api.clearSession();
-      this.username = '';
-      this.loginPassword = '';
-      this.resetDashboard();
-      this.error = 'Session expired. Please sign in again.';
+      this.auth.expireSession();
       return;
     }
-    this.error = this.errorMessage(error);
-  }
-
-  private errorMessage(error: unknown): string {
-    return error instanceof Error ? error.message : 'Request failed.';
-  }
-
-  private resetDashboard() {
-    this.monitors = [];
-    this.edit();
-    this.selected = undefined;
-    this.history = [];
+    this.error = error instanceof Error ? error.message : 'Request failed.';
   }
 }
 
-bootstrapApplication(Dashboard);
+@Component({
+  selector: 'wt-app',
+  imports: [RouterOutlet],
+  template: '<router-outlet />',
+})
+class App {}
+
+bootstrapApplication(App, {
+  providers: [
+    provideRouter([
+      { path: '', pathMatch: 'full', component: Dashboard, canActivate: [requireSession] },
+      { path: 'login', component: LoginPage },
+      { path: '**', redirectTo: '' },
+    ]),
+  ],
+});

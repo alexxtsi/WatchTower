@@ -27,12 +27,13 @@ def store_test_session(repository, user_id, created_at=None, expires_at=None):
     expires_at = expires_at or created_at + timedelta(hours=24)
     token_digest = token_bytes(32)
     csrf_token = "synthetic-csrf-token"
-    repository.store_session(
+    assert repository.store_session(
         token_digest,
         csrf_token,
         user_id,
         created_at,
         expires_at,
+        password_hash=repository.get_user_by_id(user_id)["password_hash"],
     )
     return token_digest
 
@@ -120,3 +121,15 @@ def test_revoking_one_session_preserves_another(repository, operator):
     now = created_at + timedelta(minutes=1)
     assert repository.get_session_user_id(first_digest, now) is None
     assert repository.get_session_user_id(second_digest, now) == user_id
+
+
+def test_stale_password_cannot_issue_session_after_reset(repository, operator):
+    username, old_hash, user_id = operator
+    assert repository.reset_password(username, "synthetic-new-password-hash")
+    now = datetime.now(timezone.utc)
+    digest = token_bytes(32)
+    assert not repository.store_session(
+        digest, "synthetic-csrf-token", user_id, now, now + timedelta(hours=24),
+        password_hash=old_hash,
+    )
+    assert repository.get_session_user_id(digest, now) is None

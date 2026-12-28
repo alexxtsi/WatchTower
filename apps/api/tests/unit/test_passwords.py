@@ -7,6 +7,7 @@ TEST_PASSWORD = "synthetic-watchtower-operator-password"
 def test_correct_password_verifies():
     password_hash = hash_password(TEST_PASSWORD)
 
+    assert password_hash.startswith("$argon2id$")
     assert verify_password(TEST_PASSWORD, password_hash)
 
 
