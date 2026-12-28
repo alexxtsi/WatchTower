@@ -1,8 +1,8 @@
 # Sprint 1 · WatchTower v0.1.0
 
-**Local release gate passed.** Create a monitor, run HTTP and TCP checks,
-then reload the dashboard to see persisted history. Follow the
-[setup and demo](../README.md#run-locally) to reproduce it.
+**Local release gate passed.** The Sprint 1 release verified HTTP and TCP
+checks and persisted history. For the current workflow, see
+[native development check targets](sprint-2.md#check-targets-in-native-development).
 
 ## Review order
 

@@ -27,7 +27,7 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     parser = ArgumentParser(description="Run the loopback monitoring fixture")
-    parser.add_argument("--port", type=int, default=8081)
+    parser.add_argument("--port", type=int, default=8000)
     port = parser.parse_args().port
     with ThreadingHTTPServer(("127.0.0.1", port), Handler) as server:
         print(f"Test server listening on port {port}")

@@ -22,7 +22,7 @@ from watchtower.services.monitor_service import MonitorService, check_target
 
 
 pytestmark = pytest.mark.skipif(os.getenv("WT_TEST_POSTGRES") != "1", reason="needs test PostgreSQL")
-URL = "http://127.0.0.1:8081/healthy"
+URL = "http://127.0.0.1:8000/healthy"
 
 
 @pytest.fixture
@@ -34,7 +34,7 @@ def database():
         db.execute(CreateSchema(schema))
     try:
         with isolated.begin() as db:
-            metadata.create_all(db, tables=[monitors, checks, runs])
+            metadata.create_all(db)
         yield isolated
     finally:
         with isolated.begin() as db:
@@ -176,6 +176,7 @@ def test_pause_cancels_running_claim_and_resume_starts_fresh(database, due):
     repo = SqlMonitorRepository(database)
     scheduler = SqlScheduleRepository(database)
     claim = scheduler.claim()
+    assert claim is not None
 
     paused = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=False))
     assert paused.next_due_at is None
@@ -198,7 +199,19 @@ def test_pause_cancels_running_claim_and_resume_starts_fresh(database, due):
     resumed = repo.update(due[0], MonitorCreate(name="Lab", url=URL, enabled=True))
     assert resumed.paused_at is None
     assert resumed.next_due_at is not None
-    assert scheduler.claim() is not None
+    assert resumed.next_due_at > claim.scheduled_at
+    assert scheduler.claim() is None
+
+    with database.begin() as db:
+        due_at = db.scalar(update(monitors).where(monitors.c.id == resumed.id).values(
+            next_due_at=func.now(),
+        ).returning(monitors.c.next_due_at))
+
+    next_claim = scheduler.claim()
+    assert next_claim is not None
+    assert next_claim.scheduled_at == due_at
+    assert next_claim.execution_id != claim.execution_id
+    assert next_claim.attempt == 1
 
 
 def test_disable_cancels_claim_and_reenable_starts_new_cadence(database, due):
