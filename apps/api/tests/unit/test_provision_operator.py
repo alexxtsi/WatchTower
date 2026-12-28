@@ -10,10 +10,15 @@ from watchtower.security.passwords import verify_password
 class FakeRepository:
     def __init__(self):
         self.created = None
+        self.reset = None
 
     def create_user(self, username, password_hash):
         self.created = (username, password_hash)
         return 17
+
+    def reset_password(self, username, password_hash):
+        self.reset = (username, password_hash)
+        return True
 
 
 def test_provisions_fixed_operator_from_confirmed_hidden_password(monkeypatch):
@@ -83,3 +88,17 @@ def test_command_does_not_accept_password_arguments(capsys, monkeypatch):
     assert command.main(["synthetic-password-argument"]) == 2
     captured = capsys.readouterr()
     assert "synthetic-password-argument" not in captured.out + captured.err
+
+
+def test_reset_command_uses_confirmed_hidden_password(capsys, monkeypatch):
+    password = "synthetic-reset-password"
+    repository = FakeRepository()
+    responses = iter((password, password))
+    monkeypatch.setattr(command.getpass, "getpass", lambda _: next(responses))
+    monkeypatch.setattr(command, "SqlAuthRepository", lambda _: repository)
+
+    assert command.main(["--reset"]) == 0
+    assert repository.created is None
+    assert repository.reset[0] == "operator"
+    assert verify_password(password, repository.reset[1])
+    assert password not in capsys.readouterr().out

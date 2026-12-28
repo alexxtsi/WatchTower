@@ -2,6 +2,19 @@ import os
 from dataclasses import dataclass
 
 
+OPERATOR_USERNAME = "operator"
+
+
+@dataclass(frozen=True)
+class TelegramConfig:
+    bot_token: str | None
+    chat_id: str | None
+
+    @property
+    def configured(self) -> bool:
+        return bool(self.bot_token and self.chat_id)
+
+
 @dataclass(frozen=True)
 class TelegramConfig:
     bot_token: str | None

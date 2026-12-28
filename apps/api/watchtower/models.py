@@ -117,3 +117,12 @@ auth_sessions = Table(
     CheckConstraint("expires_at > created_at", name="auth_session_expiry"),
     CheckConstraint("octet_length(token_digest) = 32", name="auth_session_digest_length"),
 )
+
+auth_login_window = Table(
+    "auth_login_window", metadata,
+    Column("id", Integer, primary_key=True, autoincrement=False),
+    Column("started_at", DateTime(timezone=True), nullable=False),
+    Column("attempts", Integer, nullable=False),
+    CheckConstraint("id = 1", name="auth_login_window_singleton"),
+    CheckConstraint("attempts > 0", name="auth_login_window_attempts"),
+)

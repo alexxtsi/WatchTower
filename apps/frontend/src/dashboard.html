@@ -1,37 +1,13 @@
-@if (authState === 'checking') {
-  <main>
-    <h1>WatchTower</h1>
-    <p role="status">Checking session…</p>
-  </main>
-} @else if (authState === 'signed-out') {
-  <main>
-    <h1>WatchTower</h1>
-    <p>Sign in to manage monitors.</p>
-    <form class="login" (ngSubmit)="login()" aria-label="Sign in">
-      <label for="login-username">Username</label>
-      <input id="login-username" name="username" type="text" autocomplete="username"
-             [(ngModel)]="loginUsername" required [disabled]="busy">
-      <label for="login-password">Password</label>
-      <input id="login-password" name="password" type="password" autocomplete="current-password"
-             [(ngModel)]="loginPassword" required [disabled]="busy">
-      <button [disabled]="busy || !loginUsername.trim() || !loginPassword">
-        {{ busy ? 'Signing in…' : 'Sign in' }}
-      </button>
-      @if (error) { <p role="alert">{{ error }}</p> }
-      @if (busy) { <p role="status">Signing in…</p> }
-    </form>
-  </main>
-} @else {
   <main>
     <header class="app-header">
       <div>
         <h1>WatchTower</h1>
         <p>HTTP and TCP monitoring</p>
       </div>
-      <div class="account">
-        <span>Signed in as {{ username }}</span>
+      <nav class="account" aria-label="Account">
+        <span>Signed in as {{ auth.username() }}</span>
         <button type="button" [disabled]="busy" (click)="logout()">Log out</button>
-      </div>
+      </nav>
     </header>
     @if (error) { <p role="alert">{{ error }}</p> }
     @if (busy) { <p role="status">Working…</p> }
@@ -163,4 +139,3 @@
       } @empty { <p>No notification history.</p> }
     </section>
   </main>
-}

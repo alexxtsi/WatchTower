@@ -1,6 +1,7 @@
 from pwdlib import PasswordHash
 
 
+MAX_PASSWORD_LENGTH = 1024
 _password_hasher = PasswordHash.recommended()
 
 

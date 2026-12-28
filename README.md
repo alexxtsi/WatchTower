@@ -22,8 +22,9 @@ volume. It does not change existing passwords or copy a native database.
 The example uses loopback HTTP at `http://127.0.0.1:8080` and explicitly sets
 `WT_SESSION_SECURE=false` for local HTTP. Add those settings if reusing an older
 `.env`. If changing `WT_TRAEFIK_PORT`, update `WT_TRUSTED_ORIGINS` and use that
-exact origin in the browser. Leave both Telegram values blank to disable
-delivery, or set both to enable it. The full stack reads the root `.env`;
+exact origin in the browser. For [production HTTPS](docs/decisions/wt-208-auth.md#https-and-local-http),
+set `WT_SESSION_SECURE=true` and use the exact public HTTPS origin. Leave both
+Telegram values blank to disable delivery, or set both to enable it. The full stack reads the root `.env`;
 `apps/api/.env` is for native development.
 
 ```sh
@@ -57,18 +58,26 @@ docker compose exec db sh -c 'psql -X -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d 
 docker compose up -d --wait --wait-timeout 120
 ```
 
-For a new database, provision the operator once. Use the existing operator
-account if one is already provisioned:
+For a new database, provision the `operator` administrator once. The CLI
+prompts twice without echoing the password. Existing operator credentials
+remain valid:
 
 ```sh
 docker compose exec api python -m watchtower.provision_operator
 ```
 
-Open [WatchTower](http://127.0.0.1:8080). Verify routing and host port bindings
+To reset the password from the repository root, run
+`docker compose exec api python -m watchtower.provision_operator --reset`.
+This signs out all current sessions. Provisioning and reset require terminal
+access and a password of 15–1024 characters.
+
+Open [WatchTower](http://127.0.0.1:8080). A signed-out browser is redirected to
+`/login`. Verify routing and host port bindings
 from the repository root (adjust the port if configured differently):
 
 ```sh
 curl -fsS http://127.0.0.1:8080/ -o /dev/null
+curl -fsS http://127.0.0.1:8080/login -o /dev/null
 curl -fsS http://127.0.0.1:8080/health/live
 curl -fsS http://127.0.0.1:8080/health/ready
 curl -sS -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/api/v1/auth/session
@@ -113,12 +122,16 @@ unauthenticated session. Only Traefik should have a host port binding.
    preserved; pause monitors that depend on the retired fixture before the
    upgrade if you want to avoid failed checks and incident alerts.
 
-The API regression test covers authentication, CSRF and enqueue-only test
-notifications. From `apps/api`, with the virtual environment active and
-connection settings for a migrated **disposable test database**:
+Run the auth regression suite from `apps/api` with the virtual environment active
+and connection settings for a [disposable test database](#api-and-verification).
+The auth and scheduler suites create isolated schemas in that database:
 
 ```sh
-WT_TEST_POSTGRES=1 python -m pytest -q tests/integration/test_auth_api.py -k notification_test_queues_delivery_with_csrf
+WT_TEST_POSTGRES=1 python -m pytest -q \
+  tests/unit/test_passwords.py tests/unit/test_provision_operator.py \
+  tests/integration/test_auth_api.py tests/integration/test_auth_repository.py \
+  tests/integration/test_auth_storage.py tests/integration/test_dashboard.py \
+  tests/integration/test_scheduler.py tests/integration/test_notifications.py
 ```
 
 ## Run locally
@@ -158,7 +171,7 @@ development, remove its container without deleting data:
 docker compose -f compose.yaml -f compose.dev.yaml down
 ```
 
-### Authentication setup
+### Authentication setup (WT-208)
 
 After migrating the database, provision the local operator once:
 
@@ -167,22 +180,29 @@ cd apps/api
 python -m watchtower.provision_operator
 ```
 
-Authentication is a local operator login. The API uses an HttpOnly session
-cookie and synchronizer-token CSRF protection:
+For native password reset, run `python -m watchtower.provision_operator --reset`
+from the same environment. PostgreSQL persists the operator password hash
+across restarts.
+
+The API uses an HttpOnly, SameSite=Lax session cookie and synchronizer-token
+CSRF protection:
 
 - `WT_SESSION_SECURE=true` (default) uses `__Host-wt_session` and HTTPS cookies.
-- For explicit local HTTP development, set `WT_SESSION_SECURE=false`; this uses
+- For loopback HTTP development only, set `WT_SESSION_SECURE=false`; this uses
   `wt_session` instead.
 - `WT_TRUSTED_ORIGINS` is a comma-separated exact-origin allowlist, for example
   `http://127.0.0.1:4200`. Login accepts requests only from those origins.
 
-Authenticated monitor routes require `X-CSRF-Token` on POST, PUT, DELETE and
-logout requests. Health liveness and readiness probes remain public.
+Monitor configuration and history, incidents, and notifications require a
+session. Mutations and logout also require `X-CSRF-Token`. Health liveness
+and readiness probes remain public.
 
 The auth contract is:
 
 - `POST /api/v1/auth/login` — JSON login; returns
   `{"username":"operator","csrf_token":"..."}` and sets the HttpOnly cookie.
+  The instance allows ten credential attempts per minute across all API
+  processes; excess attempts return `429` with `Retry-After`.
 - `GET /api/v1/auth/session` — returns the same username/CSRF shape; 401 means no valid session.
 - `POST /api/v1/auth/logout` — requires `X-CSRF-Token`; revokes only the current session.
 - `PUT /api/v1/monitors/{id}` — use `enabled=false` to pause and `enabled=true` to resume.
@@ -190,7 +210,8 @@ The auth contract is:
 
 Sessions expire 24 hours after creation or 60 minutes after last activity,
 whichever comes first. Invalid or missing sessions return 401; failed CSRF
-validation returns 403.
+validation returns 403. See the [auth design](docs/decisions/wt-208-auth.md)
+for the rate-limit tradeoff and HTTPS setup.
 
 1. If using native PostgreSQL instead of the container, create a dedicated
    login and database from a PostgreSQL administrator account:
@@ -214,7 +235,7 @@ validation returns 403.
    python -m alembic upgrade head
    # Run once from an admin shell; enter the password at hidden prompts.
    python -m watchtower.provision_operator
-   python -m uvicorn watchtower.main:app --port 8001
+   python -m uvicorn watchtower.main:app --port 8001 --no-access-log
    ```
 
 3. In a second terminal at the repository root, start the dashboard.
@@ -439,7 +460,6 @@ notification rows or returned by API/UI responses.
 Incident opening, resolution and authenticated test requests create pending
 notification rows. The sender is separate from Uvicorn and the scheduler.
 Compose starts `notifications` automatically. To run the sender natively:
-
 
 ```sh
 cd apps/api
