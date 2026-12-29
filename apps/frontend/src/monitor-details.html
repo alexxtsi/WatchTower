@@ -1,0 +1,173 @@
+<div class="page">
+  <a class="back-link" routerLink="/monitors">← Back to monitors</a>
+
+  @if (error) {
+    <div class="alert alert-error" role="alert">
+      <span>{{ error }}</span>
+      <button class="btn btn-sm btn-secondary" type="button" (click)="load(false)">Retry</button>
+    </div>
+  }
+  @if (success) { <p class="alert alert-success" role="status">{{ success }}</p> }
+
+  @if (loading) {
+    <div class="panel loading-state" role="status">Loading monitor…</div>
+  } @else if (monitor) {
+    <header class="page-header">
+      <div>
+        <h1>{{ monitor.name }}</h1>
+        <p class="mono">{{ monitor.url }}</p>
+      </div>
+      <div class="header-actions">
+        <button class="btn btn-secondary" type="button" [disabled]="actionBusy" (click)="togglePaused()">
+          {{ monitor.enabled ? 'Pause' : 'Resume' }}
+        </button>
+        <button class="btn btn-secondary" type="button" [disabled]="actionBusy || !monitor.enabled" (click)="runCheck()">
+          Check now
+        </button>
+        <button class="btn btn-primary" type="button" (click)="formOpen = true">Edit</button>
+        <button class="btn btn-ghost" type="button" aria-label="Delete monitor" (click)="deleteOpen = true">Delete</button>
+      </div>
+    </header>
+
+    <div class="stack">
+      <section class="panel" aria-labelledby="current-status-title">
+        <div class="panel-header">
+          <h2 id="current-status-title">Current status</h2>
+          <span class="status-badge" [class]="'status-' + monitorStatus(monitor)">
+            <span class="status-dot" aria-hidden="true"></span>{{ statusLabel(monitorStatus(monitor)) }}
+          </span>
+        </div>
+        <div class="panel-body">
+          @if (isStale(monitor)) {
+            <p class="alert alert-info">The next scheduled check is overdue.</p>
+          }
+          <div class="latest-result">
+            <span class="muted">Latest check</span>
+            @if (latest) {
+              <span class="status-badge" [class.status-up]="latest.healthy" [class.status-down]="!latest.healthy">
+                <span class="status-dot" aria-hidden="true"></span>{{ latest.healthy ? 'UP' : 'DOWN' }}
+              </span>
+              <span>{{ checkResult(latest) }}</span>
+            } @else {
+              <span>No check results recorded yet.</span>
+            }
+          </div>
+          <div class="metric-row">
+            <div class="metric-box">
+              <span>Availability</span>
+              <strong>{{ availability }}</strong>
+            </div>
+            <div class="metric-box">
+              <span>Average response</span>
+              <strong>{{ averageResponse }}</strong>
+            </div>
+            <div class="metric-box">
+              <span>Checks analyzed</span>
+              <strong>{{ history.length }}</strong>
+            </div>
+          </div>
+          @if (history.length) {
+            <p class="field-hint" style="margin: 12px 0 0">
+              Based on the latest {{ history.length }} stored checks (up to 50).
+            </p>
+          }
+        </div>
+      </section>
+
+      <div class="detail-grid">
+        <section class="panel" aria-labelledby="configuration-title">
+          <div class="panel-header"><h2 id="configuration-title">Configuration</h2></div>
+          <div class="panel-body">
+            <dl class="detail-list">
+              <dt>Monitor type</dt><dd>{{ monitorType(monitor) }}</dd>
+              <dt>Target</dt><dd class="mono">{{ monitor.url }}</dd>
+              <dt>Status</dt><dd>{{ monitor.enabled ? 'Enabled' : 'Paused' }}</dd>
+              <dt>Check interval</dt><dd>{{ monitor.interval_seconds }} seconds</dd>
+              <dt>HTTP method</dt><dd>{{ monitor.method }}</dd>
+              <dt>Timeout</dt><dd>{{ monitor.timeout_seconds }} seconds</dd>
+              <dt>Expected status</dt>
+              <dd>{{ monitor.expected_status_code !== null ? monitor.expected_status_code : 'Any 2xx' }}</dd>
+              <dt>Failure threshold</dt><dd>{{ monitor.failure_threshold }} consecutive failures</dd>
+              <dt>Description</dt><dd>{{ monitor.description || '—' }}</dd>
+              <dt>Last checked</dt>
+              <dd>{{ monitor.last_checked_at ? (monitor.last_checked_at | date:'medium') : 'Never' }}</dd>
+              <dt>Next scheduled</dt>
+              <dd>{{ monitor.enabled && monitor.next_due_at ? (monitor.next_due_at | date:'medium') : '—' }}</dd>
+              @if (monitor.status === 'down') {
+                <dt>Consecutive failures</dt><dd>{{ monitor.consecutive_failures }}</dd>
+              }
+            </dl>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="incidents-title">
+          <div class="panel-header">
+            <h2 id="incidents-title">Associated incidents</h2>
+            <span class="muted">{{ incidents.length }}</span>
+          </div>
+          @if (incidents.length) {
+            <ul class="compact-list">
+              @for (incident of incidents; track incident.id) {
+                <li>
+                  <div>
+                    <strong>{{ incident.status === 'active' ? 'Active incident' : 'Resolved incident' }}</strong>
+                    <p>Opened {{ incident.opened_at | date:'medium' }} · {{ incidentDuration(incident) }}</p>
+                    <p>{{ checkFailure(incident.failure_reason) }}</p>
+                  </div>
+                  <span class="status-badge" [class]="'status-' + incident.status">
+                    <span class="status-dot" aria-hidden="true"></span>{{ statusLabel(incident.status) }}
+                  </span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <div class="empty-state"><p>No incidents have been recorded for this monitor.</p></div>
+          }
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="history-title">
+        <div class="panel-header">
+          <h2 id="history-title">Recent check history</h2>
+          <span class="muted">Latest {{ history.length }}</span>
+        </div>
+        @if (history.length) {
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr><th>Checked</th><th>Result</th><th>Status code</th><th>Response</th><th>Details</th></tr>
+              </thead>
+              <tbody>
+                @for (item of history; track item.execution_id) {
+                  <tr>
+                    <td class="nowrap">{{ item.checked_at | date:'medium' }}</td>
+                    <td>
+                      <span class="status-badge" [class.status-up]="item.healthy" [class.status-down]="!item.healthy">
+                        <span class="status-dot" aria-hidden="true"></span>{{ item.healthy ? 'UP' : 'DOWN' }}
+                      </span>
+                    </td>
+                    <td>{{ item.status_code ?? '—' }}</td>
+                    <td class="nowrap">{{ item.elapsed_ms }} ms</td>
+                    <td class="details-cell">{{ checkResult(item) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        } @else {
+          <div class="empty-state"><p>No checks have been recorded yet.</p></div>
+        }
+      </section>
+    </div>
+
+    @if (formOpen) {
+      <wt-monitor-form [monitor]="monitor" (saved)="onSaved($event)" (closed)="formOpen = false" />
+    }
+    @if (deleteOpen) {
+      <wt-confirm-dialog title="Delete monitor"
+                         [message]="'Delete &quot;' + monitor.name + '&quot; and its check, incident and notification history? This cannot be undone.'"
+                         confirmLabel="Delete monitor" [busy]="deleteBusy"
+                         (confirm)="confirmDelete()" (cancel)="deleteOpen = false" />
+    }
+  }
+</div>

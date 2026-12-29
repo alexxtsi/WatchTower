@@ -7,21 +7,28 @@ import { AuthService } from './auth';
   selector: 'wt-login',
   imports: [FormsModule],
   template: `
-    <main>
-      <h1>WatchTower</h1>
-      <p>Sign in to manage monitors.</p>
-      <form class="login" (ngSubmit)="login()" aria-label="Sign in">
-        <label for="login-username">Username</label>
-        <input id="login-username" name="username" autocomplete="username"
-               [(ngModel)]="username" required [disabled]="busy">
-        <label for="login-password">Password</label>
-        <input id="login-password" name="password" type="password" autocomplete="current-password"
-               [(ngModel)]="password" required [disabled]="busy">
-        <button [disabled]="busy || !username.trim() || !password">
-          {{ busy ? 'Signing in…' : 'Sign in' }}
-        </button>
-        @if (error || auth.notice()) { <p role="alert">{{ error || auth.notice() }}</p> }
-      </form>
+    <main class="login-page">
+      <div class="login-card">
+        <div class="login-brand"><span class="brand-mark" aria-hidden="true">WT</span><span>WatchTower</span></div>
+        <h1>Sign in</h1>
+        <p>Use the administrator account to access the monitoring workspace.</p>
+        <form class="login-form" (ngSubmit)="login()" aria-label="Sign in" novalidate>
+          <div class="field">
+            <label for="login-username">Username</label>
+            <input id="login-username" name="username" autocomplete="username"
+                   [(ngModel)]="username" required [disabled]="busy">
+          </div>
+          <div class="field">
+            <label for="login-password">Password</label>
+            <input id="login-password" name="password" type="password" autocomplete="current-password"
+                   [(ngModel)]="password" required [disabled]="busy">
+          </div>
+          <button class="btn btn-primary" [disabled]="busy || !username.trim() || !password">
+            {{ busy ? 'Signing in…' : 'Sign in' }}
+          </button>
+          @if (error || auth.notice()) { <p class="alert alert-error" role="alert">{{ error || auth.notice() }}</p> }
+        </form>
+      </div>
     </main>
   `,
 })

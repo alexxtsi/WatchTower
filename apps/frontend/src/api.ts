@@ -4,6 +4,7 @@ import type { MonitorConfig } from './monitor-config';
 export interface Monitor extends MonitorConfig {
   id: number;
   status: string;
+  consecutive_failures: number;
   next_due_at: string | null;
   paused_at: string | null;
   last_checked_at: string | null;
@@ -108,6 +109,10 @@ export class WatchTowerApi {
     return this.request<Monitor[]>(this.monitorsUrl);
   }
 
+  getMonitor(id: number): Promise<Monitor> {
+    return this.request<Monitor>(`${this.monitorsUrl}/${id}`);
+  }
+
   createMonitor(monitor: MonitorConfig): Promise<Monitor> {
     return this.request<Monitor>(this.monitorsUrl, 'POST', monitor, true);
   }
@@ -128,8 +133,8 @@ export class WatchTowerApi {
     return this.request<Observation>(`${this.monitorsUrl}/${id}/check`, 'POST', undefined, true);
   }
 
-  history(id: number): Promise<Observation[]> {
-    return this.request<Observation[]>(`${this.monitorsUrl}/${id}/history`);
+  history(id: number, limit = 20): Promise<Observation[]> {
+    return this.request<Observation[]>(`${this.monitorsUrl}/${id}/history?limit=${limit}`);
   }
 
   incidents(): Promise<IncidentSummary> {

@@ -1,0 +1,107 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <h1>Monitors</h1>
+      <p>Manage targets, schedules and current monitor health.</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" type="button" (click)="openCreate()">+ Add monitor</button>
+    </div>
+  </header>
+
+  @if (error) { <p class="alert alert-error" role="alert">{{ error }}</p> }
+  @if (success) { <p class="alert alert-success" role="status">{{ success }}</p> }
+
+  <div class="filters" aria-label="Monitor filters">
+    <div class="field search-field">
+      <label for="monitor-search">Search monitors</label>
+      <input id="monitor-search" type="search" [(ngModel)]="search" placeholder="Search by name or target">
+    </div>
+    <div class="field">
+      <label for="monitor-status-filter">Status</label>
+      <select id="monitor-status-filter" [(ngModel)]="statusFilter">
+        <option value="">All statuses</option>
+        <option value="up">UP</option>
+        <option value="down">DOWN</option>
+        <option value="paused">PAUSED</option>
+        <option value="pending">PENDING</option>
+      </select>
+    </div>
+  </div>
+
+  @if (loading) {
+    <div class="panel loading-state" role="status">Loading monitors…</div>
+  } @else if (!monitors.length) {
+    <div class="panel empty-state">
+      <h2>No monitors yet</h2>
+      <p>Add an HTTP or HTTPS monitor to start collecting check results.</p>
+      <button class="btn btn-primary" type="button" (click)="openCreate()">Add monitor</button>
+    </div>
+  } @else if (!visibleMonitors.length) {
+    <div class="panel empty-state">
+      <h2>No matching monitors</h2>
+      <p>Try a different search term or status filter.</p>
+    </div>
+  } @else {
+    <section class="monitor-list panel" aria-label="Monitors">
+      <div class="monitor-list-header" aria-hidden="true">
+        <span>Monitor</span><span>Status</span><span>Response</span><span>Last check</span><span>Interval</span><span></span>
+      </div>
+      <ul style="list-style: none; margin: 0; padding: 0;">
+        @for (m of visibleMonitors; track m.id) {
+          <li class="monitor-row">
+            <div class="monitor-identity">
+              <a class="monitor-name" [routerLink]="['/monitors', m.id]">{{ m.name }}</a>
+              <span class="monitor-url mono">{{ m.url }}</span>
+            </div>
+            <div class="monitor-cell">
+              <span class="mobile-label">Status</span>
+              <span class="status-badge" [class]="'status-' + monitorStatus(m)">
+                <span class="status-dot" aria-hidden="true"></span>{{ statusLabel(monitorStatus(m)) }}
+              </span>
+            </div>
+            <div class="monitor-cell">
+              <span class="mobile-label">Response</span>
+              {{ m.last_elapsed_ms !== null ? m.last_elapsed_ms + ' ms' : '—' }}
+            </div>
+            <div class="monitor-cell">
+              <span class="mobile-label">Last check</span>
+              {{ m.last_checked_at ? (m.last_checked_at | date:'medium') : 'Never' }}
+            </div>
+            <div class="monitor-cell">
+              <span class="mobile-label">Interval</span>
+              {{ m.interval_seconds }} s
+            </div>
+            <div class="monitor-actions">
+              <button class="icon-btn" type="button" aria-label="More actions for {{ m.name }}"
+                      [attr.aria-expanded]="menuOpenId === m.id" [attr.aria-controls]="'monitor-menu-' + m.id"
+                      [disabled]="busyIds.has(m.id)" (click)="toggleMenu(m.id, $event)">•••</button>
+              @if (menuOpenId === m.id) {
+                <div class="context-menu" [id]="'monitor-menu-' + m.id" role="menu" (click)="$event.stopPropagation()">
+                  <a [routerLink]="['/monitors', m.id]" role="menuitem" (click)="closeMenu()">View details</a>
+                  <button type="button" role="menuitem" (click)="openEdit(m)">Edit</button>
+                  <button type="button" role="menuitem" (click)="togglePaused(m)">
+                    {{ m.enabled ? 'Pause' : 'Resume' }}
+                  </button>
+                  @if (m.enabled) {
+                    <button type="button" role="menuitem" (click)="runCheck(m)">Check now</button>
+                  }
+                  <div class="menu-divider" role="separator"></div>
+                  <button class="danger" type="button" role="menuitem" (click)="askDelete(m)">Delete</button>
+                </div>
+              }
+            </div>
+          </li>
+        }
+      </ul>
+    </section>
+  }
+</div>
+
+@if (formOpen) {
+  <wt-monitor-form [monitor]="editing" (saved)="onSaved($event)" (closed)="closeForm()" />
+}
+@if (deleteTarget) {
+  <wt-confirm-dialog title="Delete monitor" [message]="'Delete &quot;' + deleteTarget.name + '&quot; and its check, incident and notification history? This cannot be undone.'"
+                     confirmLabel="Delete monitor" [busy]="deleteBusy" (confirm)="confirmDelete()" (cancel)="cancelDelete()" />
+}

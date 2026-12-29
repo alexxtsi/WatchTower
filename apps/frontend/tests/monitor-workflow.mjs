@@ -38,20 +38,35 @@ async function field(selector, value) {
   `, selector, value);
 }
 
-const row = `const row = [...document.querySelectorAll('main > article')].find(
-  el => el.querySelector('strong')?.textContent.trim() === arguments[0]);`;
+async function click(selector, text) {
+  await browser(`
+    const el = [...document.querySelectorAll(arguments[0])].find(
+      node => node.textContent.trim().includes(arguments[1]));
+    if (!el) throw new Error('Missing element: ' + arguments[0] + ' ' + arguments[1]);
+    if (el.disabled) throw new Error('Element disabled: ' + arguments[1]);
+    el.click();
+  `, selector, text);
+}
 
-async function action(label) {
-  await browser(row + `
-    const button = [...row.querySelectorAll('button')].find(el => el.textContent.trim() === arguments[1]);
-    if (button.disabled) throw new Error('Action disabled');
-    button.click();
-  `, name, label);
+async function menuAction(label) {
+  await browser(`
+    const row = [...document.querySelectorAll('.monitor-row')].find(
+      el => el.querySelector('.monitor-name')?.textContent.trim() === arguments[0]);
+    if (!row) throw new Error('Monitor row not found');
+    row.querySelector('.monitor-actions button').click();
+  `, name);
+  await click('.context-menu button', label);
 }
 
 function feedback(text) {
-  return waitFor(text, `return !!document.querySelector('.monitor-form button:not(:disabled)') &&
-    [...document.querySelectorAll('[role=status]')].some(el => el.textContent.includes(arguments[0]));`, text);
+  return waitFor(text, `return [...document.querySelectorAll('[role=status]')].some(
+    el => el.textContent.includes(arguments[0]));`, text);
+}
+
+function rowHasStatus(status) {
+  return waitFor(status, `const row = [...document.querySelectorAll('.monitor-row')].find(
+    el => el.querySelector('.monitor-name')?.textContent.trim() === arguments[0]);
+    return row && row.querySelector('.status-badge')?.textContent.trim() === arguments[1];`, name, status);
 }
 
 try {
@@ -60,36 +75,60 @@ try {
   session = created.sessionId;
   await command('POST', '/url', { url: origin });
   console.log('Sign in in the ChromeDriver window within 90 seconds.');
-  await waitFor('dashboard', `return !!document.querySelector('.monitor-form button:not(:disabled)');`);
-  await field('[name=name]', name);
-  await field('[name=url]', 'http://127.0.0.1:8000/denied');
-  await browser(`document.querySelector('.monitor-form button').click();`);
-  await waitFor('allowlist rejection', `return document.querySelector('[role=alert]')?.textContent.includes('not allowed');`);
-  await field('[name=url]', 'http://127.0.0.1:8000/healthy');
-  await browser(`document.querySelector('.monitor-form button').click();`);
+  await waitFor('dashboard', `return !!document.querySelector('.sidebar');`);
+
+  await click('a', 'Monitors');
+  await waitFor('monitors page', `return document.querySelector('h1')?.textContent.trim() === 'Monitors';`);
+  await click('button', 'Add monitor');
+  await waitFor('create dialog', `return !!document.querySelector('wt-monitor-form #monitor-name:not(:disabled)');`);
+  await field('#monitor-name', name);
+  await field('#monitor-url', 'http://127.0.0.1:8000/denied');
+  await click('wt-monitor-form button[type=submit]', 'Create monitor');
+  await waitFor('allowlist rejection', `return document.querySelector('wt-monitor-form [role=alert]')?.textContent.includes('not allowed');`);
+  await field('#monitor-url', 'http://127.0.0.1:8000/healthy');
+  await click('wt-monitor-form button[type=submit]', 'Create monitor');
   await feedback('Monitor created.');
-  await field('input[type=search]', name);
-  await action('Edit');
-  await field('[name=description]', 'Configured through the dashboard');
-  await field('[name=method]', 'HEAD');
-  await field('[name=expected]', '204');
-  await browser(`document.querySelector('.monitor-form button').click();`);
+  await rowHasStatus('PENDING');
+
+  await field('#monitor-search', name);
+  await menuAction('Edit');
+  await waitFor('advanced settings', `return !!document.querySelector('#monitor-description');`);
+  await field('#monitor-description', 'Configured through the dashboard');
+  await field('#monitor-method', 'HEAD');
+  await field('#monitor-expected', '204');
+  await click('wt-monitor-form button[type=submit]', 'Save changes');
   await feedback('Monitor updated.');
-  await action('Pause');
+
+  await menuAction('Pause');
   await feedback('Monitor paused.');
   await command('POST', '/refresh', {});
-  await waitFor('saved paused state', row + `return row?.querySelector('b.paused') && !row.querySelector('button:disabled');`, name);
-  await action('View details');
-  await waitFor('persisted HTTP config', `return document.querySelector('section[aria-live]')?.textContent.includes('Expected HTTP 204');`);
-  await action('Resume');
+  await rowHasStatus('PAUSED');
+
+  await click('.monitor-name', name);
+  await waitFor('monitor details', `return document.querySelector('h1')?.textContent.trim() === arguments[0];`, name);
+  await waitFor('persisted HTTP config', `return document.querySelector('.detail-list')?.textContent.includes('204');`);
+  await click('button', 'Resume');
   await feedback('Monitor resumed.');
-  await action('Run Now');
-  await feedback('Check completed:');
-  assert.ok(await browser(`return !!document.querySelector('section[aria-live] li strong');`));
-  await action('Delete');
-  await command('POST', '/alert/accept', {});
-  await feedback('Monitor deleted.');
-  assert.ok(await browser(row + `return !row;`, name));
+  await click('button', 'Check now');
+  await feedback('Manual check completed:');
+  await waitFor('history rows', `return document.querySelectorAll('.data-table tbody tr').length > 0;`);
+  await waitFor('monitor up', `return document.querySelector('.panel-header .status-badge')?.textContent.trim() === 'UP';`);
+
+  await click('a', 'Incidents');
+  await waitFor('incidents page', `return document.querySelector('h1')?.textContent.trim() === 'Incidents';`);
+  await click('a', 'Notifications');
+  await waitFor('notifications page', `return document.querySelector('h1')?.textContent.trim() === 'Notifications';`);
+  await click('a', 'Monitors');
+
+  await field('#monitor-search', name);
+  await click('.monitor-name', name);
+  await waitFor('monitor details', `return document.querySelector('h1')?.textContent.trim() === arguments[0];`, name);
+  await click('button', 'Delete');
+  await waitFor('delete confirmation', `return !!document.querySelector('wt-confirm-dialog');`);
+  await click('wt-confirm-dialog button', 'Delete monitor');
+  await waitFor('returned to monitors', `return document.querySelector('h1')?.textContent.trim() === 'Monitors';`);
+  await field('#monitor-search', name);
+  await waitFor('monitor deleted', `return document.querySelectorAll('.monitor-row').length === 0;`);
   console.log('Monitor management browser smoke test passed.');
 } finally {
   if (session) await command('DELETE', '');

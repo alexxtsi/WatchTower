@@ -7,6 +7,7 @@ from sqlalchemy.orm import Session
 
 from watchtower.database import get_db
 
+from time import sleep
 
 router = APIRouter(prefix="/health", tags=["Health"])
 
@@ -35,3 +36,7 @@ def readiness(db: Annotated[Session, Depends(get_db)]):
         ) from exc
 
     return {"status": "ready"}
+
+@router.get("/slow")
+def slow():
+    sleep(10)

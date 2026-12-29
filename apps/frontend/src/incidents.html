@@ -1,0 +1,69 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <h1>Incidents</h1>
+      <p>Active and resolved incidents recorded by monitor checks.</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="loading" (click)="load(false)">
+        {{ loading ? 'Refreshing…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+
+  @if (error) {
+    <div class="alert alert-error" role="alert">
+      <span>{{ error }}</span>
+      <button class="btn btn-sm btn-secondary" type="button" (click)="load(false)">Retry</button>
+    </div>
+  }
+
+  <div class="filters">
+    <div class="segmented" role="group" aria-label="Filter incidents">
+      <button type="button" [attr.aria-pressed]="filter === 'all'" (click)="filter = 'all'">All</button>
+      <button type="button" [attr.aria-pressed]="filter === 'active'" (click)="filter = 'active'">Active ({{ activeCount }})</button>
+      <button type="button" [attr.aria-pressed]="filter === 'resolved'" (click)="filter = 'resolved'">Resolved</button>
+    </div>
+  </div>
+
+  @if (loading) {
+    <div class="panel loading-state" role="status">Loading incidents…</div>
+  } @else if (!visibleIncidents.length) {
+    <div class="panel empty-state">
+      <h2>{{ filter === 'active' ? 'No active incidents' : filter === 'resolved' ? 'No resolved incidents' : 'No incidents yet' }}</h2>
+      <p>Incidents open when a monitor reaches its failure threshold and resolve after recovery.</p>
+    </div>
+  } @else {
+    <section class="panel" aria-label="Incidents">
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr><th>Monitor</th><th>Status</th><th>Opened</th><th>Duration</th><th>Reason</th></tr>
+          </thead>
+          <tbody>
+            @for (incident of visibleIncidents; track incident.id) {
+              <tr>
+                <td>
+                  <a [routerLink]="['/monitors', incident.monitor_id]"><strong>{{ incident.monitor_name }}</strong></a>
+                </td>
+                <td>
+                  <span class="status-badge" [class]="'status-' + incident.status">
+                    <span class="status-dot" aria-hidden="true"></span>{{ statusLabel(incident.status) }}
+                  </span>
+                </td>
+                <td class="nowrap">{{ incident.opened_at | date:'medium' }}</td>
+                <td class="nowrap">
+                  {{ incidentDuration(incident) }}
+                  @if (incident.recovered_at) {
+                    <div class="details-cell">Resolved {{ incident.recovered_at | date:'medium' }}</div>
+                  }
+                </td>
+                <td class="details-cell">{{ checkFailure(incident.failure_reason) }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    </section>
+  }
+</div>
