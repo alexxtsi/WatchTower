@@ -16,8 +16,8 @@ class MonitorPausedError(Exception):
 
 
 ALLOWED_TARGETS = {
-    "http://127.0.0.1:8000/healthy",
-    "http://127.0.0.1:8000/unavailable",
+    "http://127.0.0.1:8000/health/live",
+    "http://127.0.0.1:8000/health/ready",
     "http://127.0.0.1:8000/slow",
     "http://127.0.0.1:8000/unknown",
     "tcp://127.0.0.1:8000",

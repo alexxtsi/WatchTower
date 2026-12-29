@@ -1,0 +1,89 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <h1>Notifications</h1>
+      <p>Telegram delivery configuration and recent delivery history.</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="loading" (click)="load(false)">
+        {{ loading ? 'Refreshing…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+
+  @if (error) { <p class="alert alert-error" role="alert">{{ error }}</p> }
+  @if (success) { <p class="alert alert-success" role="status">{{ success }}</p> }
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="provider-title">
+      <div class="panel-header"><h2 id="provider-title">Telegram provider</h2></div>
+      <div class="panel-body provider-status">
+        <div>
+          <p>
+            @if (configured) {
+              Telegram notifications are configured and enabled for incident events.
+            } @else {
+              Telegram is not configured. Set the Telegram environment variables to enable deliveries.
+            }
+          </p>
+        </div>
+        <button class="btn btn-secondary" type="button" [disabled]="!configured || testing" (click)="sendTest()">
+          {{ testing ? 'Sending…' : 'Send test notification' }}
+        </button>
+      </div>
+    </section>
+
+    <section class="panel" aria-labelledby="deliveries-title">
+      <div class="panel-header">
+        <h2 id="deliveries-title">Delivery history</h2>
+        <span class="muted">{{ deliveries.length }}</span>
+      </div>
+      @if (loading) {
+        <div class="loading-state" role="status">Loading delivery history…</div>
+      } @else if (!deliveries.length) {
+        <div class="empty-state">
+          <h3>No notification deliveries yet</h3>
+          <p>Deliveries will appear here when incidents open or resolve, or after a test notification.</p>
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr><th>Created</th><th>Event</th><th>Monitor</th><th>Status</th><th>Attempts</th><th>Details</th></tr>
+            </thead>
+            <tbody>
+              @for (delivery of deliveries; track delivery.id) {
+                <tr>
+                  <td class="nowrap">{{ delivery.created_at | date:'medium' }}</td>
+                  <td>{{ eventLabel(delivery.event) }}</td>
+                  <td>
+                    @if (delivery.monitor_id) {
+                      <a [routerLink]="['/monitors', delivery.monitor_id]">{{ delivery.monitor_name || 'Monitor #' + delivery.monitor_id }}</a>
+                    } @else {
+                      <span class="muted">—</span>
+                    }
+                  </td>
+                  <td>
+                    <span class="status-badge" [class]="'status-' + delivery.status">
+                      <span class="status-dot" aria-hidden="true"></span>{{ statusLabel(delivery.status) }}
+                    </span>
+                  </td>
+                  <td>{{ delivery.attempt_count }}</td>
+                  <td class="details-cell">
+                    @if (delivery.sanitized_error) {
+                      {{ delivery.sanitized_error }}
+                    } @else if (delivery.sent_at) {
+                      Sent {{ delivery.sent_at | date:'medium' }}
+                    } @else {
+                      Awaiting delivery
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+    </section>
+  </div>
+</div>

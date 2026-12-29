@@ -1,0 +1,151 @@
+<div class="page">
+  <header class="page-header">
+    <div>
+      <h1>Overview</h1>
+      <p>Current monitoring health and recent activity.</p>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-secondary" type="button" [disabled]="loading" (click)="load(false)">
+        {{ loading ? 'Refreshing…' : 'Refresh' }}
+      </button>
+    </div>
+  </header>
+
+  @if (error) {
+    <div class="alert alert-error" role="alert">
+      <span>{{ error }}</span>
+      <button class="btn btn-sm btn-secondary" type="button" (click)="load(false)">Retry</button>
+    </div>
+  }
+
+  @if (loading) {
+    <div class="panel loading-state" role="status">Loading overview…</div>
+  } @else {
+    <section class="panel stat-grid" aria-label="Monitoring summary">
+      <div class="stat">
+        <span class="stat-label">Total monitors</span>
+        <strong class="stat-value">{{ stats.total }}</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Operational</span>
+        <strong class="stat-value up">{{ stats.up }}</strong>
+        <span class="stat-note">Enabled and UP</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Down</span>
+        <strong class="stat-value down">{{ stats.down }}</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Paused</span>
+        <strong class="stat-value warn">{{ stats.paused }}</strong>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Pending</span>
+        <strong class="stat-value">{{ stats.pending }}</strong>
+        <span class="stat-note">Awaiting first result</span>
+      </div>
+      <div class="stat">
+        <span class="stat-label">Active incidents</span>
+        <strong class="stat-value" [class.down]="activeIncidentCount > 0">{{ activeIncidentCount }}</strong>
+      </div>
+    </section>
+
+    <div class="grid-2">
+      <div class="stack">
+        <section class="panel" aria-labelledby="health-title">
+          <div class="panel-header">
+            <h2 id="health-title">Recent health</h2>
+          </div>
+          <div class="panel-body">
+            <div class="metric-row">
+              <div class="metric-box">
+                <span>Availability</span>
+                <strong>{{ availability }}</strong>
+              </div>
+              <div class="metric-box">
+                <span>Average response</span>
+                <strong>{{ averageResponse }}</strong>
+              </div>
+              <div class="metric-box">
+                <span>Checks analyzed</span>
+                <strong>{{ sampledChecks }}</strong>
+              </div>
+            </div>
+            <p class="field-hint" style="margin-top: 12px">Calculated from the latest 20 stored checks per monitor.</p>
+          </div>
+        </section>
+
+        <section class="panel" aria-labelledby="activity-title">
+          <div class="panel-header">
+            <h2 id="activity-title">Recent monitoring activity</h2>
+            <a routerLink="/monitors">View monitors</a>
+          </div>
+          @if (recentActivity.length) {
+            <div class="table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Monitor</th><th>Result</th><th>Response</th><th>Checked</th></tr>
+                </thead>
+                <tbody>
+                  @for (item of recentActivity; track item.observation.execution_id) {
+                    <tr>
+                      <td><a [routerLink]="['/monitors', item.monitorId]">{{ item.monitorName }}</a></td>
+                      <td>
+                        <span class="status-badge" [class.status-up]="item.observation.healthy" [class.status-down]="!item.observation.healthy">
+                          <span class="status-dot" aria-hidden="true"></span>{{ item.observation.healthy ? 'UP' : 'DOWN' }}
+                        </span>
+                        @if (!item.observation.healthy) {
+                          <div class="details-cell">{{ checkResult(item.observation) }}</div>
+                        }
+                      </td>
+                      <td class="nowrap">{{ item.observation.elapsed_ms }} ms</td>
+                      <td class="nowrap">{{ item.observation.checked_at | date:'medium' }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          } @else {
+            <div class="empty-state">
+              <p>No check results have been recorded yet.</p>
+              <a class="btn btn-secondary btn-sm" routerLink="/monitors">Go to monitors</a>
+            </div>
+          }
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="panel" aria-labelledby="incidents-summary-title">
+          <div class="panel-header">
+            <h2 id="incidents-summary-title">Active incidents</h2>
+            <a routerLink="/incidents">View all</a>
+          </div>
+          @if (activeIncidents.length) {
+            <ul class="compact-list">
+              @for (incident of activeIncidents; track incident.id) {
+                <li>
+                  <div>
+                    <strong><a [routerLink]="['/monitors', incident.monitor_id]">{{ incident.monitor_name }}</a></strong>
+                    <p>Opened {{ incident.opened_at | date:'medium' }} · {{ incidentDuration(incident) }}</p>
+                    @if (incident.failure_reason) { <p>{{ checkResult({ healthy: false, error: incident.failure_reason, status_code: null }) }}</p> }
+                  </div>
+                  <span class="status-badge status-active"><span class="status-dot" aria-hidden="true"></span>ACTIVE</span>
+                </li>
+              }
+            </ul>
+          } @else {
+            <div class="empty-state"><p>No active incidents.</p></div>
+          }
+        </section>
+
+        @if (!monitors.length) {
+          <section class="panel empty-state">
+            <h2>Start monitoring</h2>
+            <p>Add your first HTTP or HTTPS monitor to see live activity here.</p>
+            <a class="btn btn-primary" routerLink="/monitors">Add monitor</a>
+          </section>
+        }
+      </div>
+    </div>
+  }
+</div>
