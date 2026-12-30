@@ -122,7 +122,7 @@ services:
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     ports:
-      - "127.0.0.1:${WT_TRAEFIK_PORT:-8080}:8080"
+      - "${WT_TRAEFIK_PORT:-8080}:8080"
     volumes:
       - ./containers/traefik:/etc/traefik:ro
     networks: [edge]

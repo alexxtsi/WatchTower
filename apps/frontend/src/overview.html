@@ -1,13 +1,17 @@
-<div class="page">
+<div class="page overview">
   <header class="page-header">
     <div>
       <h1>Overview</h1>
-      <p>Current monitoring health and recent activity.</p>
+      @if (lastComplete) {
+        <p class="wt-auto">Last complete refresh: {{ lastComplete | date:'mediumTime' }}</p>
+      }
     </div>
     <div class="header-actions">
       <button class="btn btn-secondary" type="button" [disabled]="loading" (click)="load(false)">
+        <svg class="wt-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 11a8.5 8.5 0 0 0-15-4L3 10m0 0V4m0 6h6M3.5 13a8.5 8.5 0 0 0 15 4l2.5-3m0 0v6m0-6h-6"/></svg>
         {{ loading ? 'Refreshing…' : 'Refresh' }}
       </button>
+      <a class="btn btn-primary" routerLink="/monitors">Manage monitors →</a>
     </div>
   </header>
 
@@ -20,20 +24,20 @@
 
   @if (loading) {
     <div class="panel loading-state" role="status">Loading overview…</div>
-  } @else {
+  } @else if (hasSnapshot) {
     <section class="panel stat-grid" aria-label="Monitoring summary">
       <div class="stat">
         <span class="stat-label">Total monitors</span>
         <strong class="stat-value">{{ stats.total }}</strong>
+        @if (stats.blocked) { <span class="stat-note">{{ stats.blocked }} policy blocked</span> }
       </div>
       <div class="stat">
         <span class="stat-label">Operational</span>
         <strong class="stat-value up">{{ stats.up }}</strong>
-        <span class="stat-note">Enabled and UP</span>
       </div>
       <div class="stat">
         <span class="stat-label">Down</span>
-        <strong class="stat-value down">{{ stats.down }}</strong>
+        <strong class="stat-value" [class.down]="stats.down > 0">{{ stats.down }}</strong>
       </div>
       <div class="stat">
         <span class="stat-label">Paused</span>
@@ -41,8 +45,7 @@
       </div>
       <div class="stat">
         <span class="stat-label">Pending</span>
-        <strong class="stat-value">{{ stats.pending }}</strong>
-        <span class="stat-note">Awaiting first result</span>
+        <strong class="stat-value" [class.wt-pending]="stats.pending > 0">{{ stats.pending }}</strong>
       </div>
       <div class="stat">
         <span class="stat-label">Active incidents</span>
@@ -50,44 +53,82 @@
       </div>
     </section>
 
-    <div class="grid-2">
-      <div class="stack">
-        <section class="panel" aria-labelledby="health-title">
-          <div class="panel-header">
-            <h2 id="health-title">Recent health</h2>
-          </div>
-          <div class="panel-body">
-            <div class="metric-row">
-              <div class="metric-box">
-                <span>Availability</span>
-                <strong>{{ availability }}</strong>
+    @if (sample.unavailable) {
+      <p class="alert alert-info" role="status">Partial sample: history unavailable for {{ sample.unavailable }} monitor(s).
+        Metrics and activity include only the histories received.</p>
+    }
+    <div class="wt-overview-grid">
+      <section class="panel" aria-labelledby="health-title">
+        <div class="panel-header"><h2 id="health-title">Monitor health</h2><a routerLink="/monitors">View all →</a></div>
+        @if (sample.signals.length) {
+          <div class="wt-label-row" aria-hidden="true"><span>Monitor</span><span>Status</span><span>Last 20 checks</span><span>Response</span></div>
+          @for (row of sample.signals; track row.monitor.id) {
+            <div class="wt-signal">
+              <a class="wt-monitor-name" [routerLink]="['/monitors', row.monitor.id]">{{ row.monitor.name }}</a>
+              <div><span class="status-badge" [class]="'status-' + row.status"><i class="status-dot"></i>{{ statusLabel(row.status) }}</span></div>
+              <div class="wt-history">
+                @if (row.checks && row.checks.length) {
+                  <div class="wt-strip" role="img" [attr.aria-label]="row.summary">
+                    @for (check of row.checks; track check.execution_id; let first = $first) {
+                      <i class="wt-tick" [class.is-failure]="!check.healthy" aria-hidden="true"
+                         [style.grid-column-start]="first ? 21 - row.checks.length : null"
+                         [title]="(check.checked_at | date:'medium') + ' · ' + checkResult(check) + ' · ' + check.elapsed_ms + ' ms'"></i>
+                    }
+                  </div>
+                } @else { <span class="wt-no-history">{{ row.checks ? 'No checks yet' : 'History unavailable' }}</span> }
               </div>
-              <div class="metric-box">
-                <span>Average response</span>
-                <strong>{{ averageResponse }}</strong>
-              </div>
-              <div class="metric-box">
-                <span>Checks analyzed</span>
-                <strong>{{ sampledChecks }}</strong>
-              </div>
+              <span class="wt-response"><span class="sr-only">Last response </span>{{ row.monitor.last_elapsed_ms === null ? '—' : row.monitor.last_elapsed_ms + ' ms' }}</span>
             </div>
-            <p class="field-hint" style="margin-top: 12px">Calculated from the latest 20 stored checks per monitor.</p>
+          }
+          <div class="wt-caption"><span class="wt-key"><span><i></i>Passed</span><span><i class="is-failure"></i>Failed</span></span><span>Oldest → Newest</span></div>
+        } @else {
+          <div class="empty-state"><p>No monitors yet.</p><a class="btn btn-primary" routerLink="/monitors">Add monitor</a></div>
+        }
+      </section>
+      <aside class="stack overview-notes" aria-label="Incidents and sample metrics">
+        <section class="panel" aria-labelledby="incidents-summary-title">
+          <div class="panel-header"><h2 id="incidents-summary-title">Active incidents</h2><a routerLink="/incidents">View all →</a></div>
+          @if (activeIncidents.length) {
+            <ul class="wt-alert-list">
+              @for (incident of activeIncidents; track incident.id) {
+                <li>
+                  <div class="wt-alert-head"><a [routerLink]="['/monitors', incident.monitor_id]">{{ incident.monitor_name }}</a>
+                    <span class="status-badge status-active"><i class="status-dot"></i>ACTIVE</span></div>
+                  @if (incident.failure_reason) { <p>{{ checkResult({ healthy: false, error: incident.failure_reason, status_code: null }) }}</p> }
+                  <div class="wt-age">Opened {{ incident.opened_at | date:'medium' }} · {{ incidentDuration(incident) }}</div>
+                </li>
+              }
+            </ul>
+          } @else { <div class="empty-state">No active incidents.</div> }
+        </section>
+        <section class="panel" aria-labelledby="metrics-title">
+          <div class="panel-header"><h2 id="metrics-title">Check sample</h2></div>
+          <div class="wt-metrics">
+            <div class="wt-metric-top"><span>Availability</span><strong>{{ sample.availability }}</strong></div>
+            @if (sample.total) {
+              <div class="wt-meter" role="img" [attr.aria-label]="sample.passed + ' passed, ' + sample.failed + ' failed'">
+                @if (sample.passed) { <span class="wt-pass" [style.flex]="sample.passed"></span> }
+                @if (sample.failed) { <span class="wt-miss" [style.flex]="sample.failed"></span> }
+              </div>
+            }
+            <dl><div><dt>Avg. response</dt><dd>{{ sample.average }}</dd></div><div><dt>Checks analyzed</dt><dd>{{ sample.total }}</dd></div></dl>
+            <p class="wt-footnote">Based on up to 20 recent checks per monitor.</p>
           </div>
         </section>
-
-        <section class="panel" aria-labelledby="activity-title">
+      </aside>
+        <section class="panel wt-recent" aria-labelledby="activity-title">
           <div class="panel-header">
-            <h2 id="activity-title">Recent monitoring activity</h2>
-            <a routerLink="/monitors">View monitors</a>
+            <h2 id="activity-title">Activity log</h2>
+            <span class="wt-footnote">Latest {{ sample.recent.length }} checks</span>
           </div>
-          @if (recentActivity.length) {
+          @if (sample.recent.length) {
             <div class="table-wrap">
               <table class="data-table">
                 <thead>
                   <tr><th>Monitor</th><th>Result</th><th>Response</th><th>Checked</th></tr>
                 </thead>
                 <tbody>
-                  @for (item of recentActivity; track item.observation.execution_id) {
+                  @for (item of sample.recent; track item.observation.execution_id) {
                     <tr>
                       <td><a [routerLink]="['/monitors', item.monitorId]">{{ item.monitorName }}</a></td>
                       <td>
@@ -107,45 +148,11 @@
             </div>
           } @else {
             <div class="empty-state">
-              <p>No check results have been recorded yet.</p>
+              <p>{{ sample.unavailable ? 'No check results available in this sample.' : 'No check results have been recorded yet.' }}</p>
               <a class="btn btn-secondary btn-sm" routerLink="/monitors">Go to monitors</a>
             </div>
           }
         </section>
-      </div>
-
-      <div class="stack">
-        <section class="panel" aria-labelledby="incidents-summary-title">
-          <div class="panel-header">
-            <h2 id="incidents-summary-title">Active incidents</h2>
-            <a routerLink="/incidents">View all</a>
-          </div>
-          @if (activeIncidents.length) {
-            <ul class="compact-list">
-              @for (incident of activeIncidents; track incident.id) {
-                <li>
-                  <div>
-                    <strong><a [routerLink]="['/monitors', incident.monitor_id]">{{ incident.monitor_name }}</a></strong>
-                    <p>Opened {{ incident.opened_at | date:'medium' }} · {{ incidentDuration(incident) }}</p>
-                    @if (incident.failure_reason) { <p>{{ checkResult({ healthy: false, error: incident.failure_reason, status_code: null }) }}</p> }
-                  </div>
-                  <span class="status-badge status-active"><span class="status-dot" aria-hidden="true"></span>ACTIVE</span>
-                </li>
-              }
-            </ul>
-          } @else {
-            <div class="empty-state"><p>No active incidents.</p></div>
-          }
-        </section>
-
-        @if (!monitors.length) {
-          <section class="panel empty-state">
-            <h2>Start monitoring</h2>
-            <p>Add your first HTTP or HTTPS monitor to see live activity here.</p>
-            <a class="btn btn-primary" routerLink="/monitors">Add monitor</a>
-          </section>
-        }
-      </div>
     </div>
   }
 </div>

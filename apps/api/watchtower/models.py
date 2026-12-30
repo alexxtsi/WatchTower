@@ -6,6 +6,20 @@ from sqlalchemy import (
 
 
 metadata = MetaData()
+approved_targets = Table(
+    "approved_targets", metadata,
+    Column("id", Integer, primary_key=True),
+    Column("host", String(253), nullable=False),
+    Column("protocol", String(5), nullable=False),
+    Column("port", Integer, nullable=False),
+    Column("description", String(1000), nullable=False, server_default=""),
+    Column("enabled", Boolean, nullable=False, server_default=text("true")),
+    Column("created_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    Column("updated_at", DateTime(timezone=True), nullable=False, server_default=text("now()")),
+    CheckConstraint("protocol IN ('http','https') AND port BETWEEN 1 AND 65535 AND host = lower(host)",
+                    name="approval_origin"),
+    UniqueConstraint("protocol", "host", "port", name="approval_unique"),
+)
 monitors = Table(
     "monitors", metadata,
     Column("id", Integer, primary_key=True),
@@ -16,6 +30,7 @@ monitors = Table(
     Column("timeout_seconds", Integer, nullable=False, server_default="3"),
     Column("expected_status_code", Integer),
     Column("last_elapsed_ms", Float),
+    Column("requires_review", Boolean, nullable=False, server_default=text("false")),
     CheckConstraint("method IN ('GET', 'HEAD')", name="monitor_method"),
     CheckConstraint("timeout_seconds BETWEEN 1 AND 30", name="monitor_timeout"),
     CheckConstraint("expected_status_code BETWEEN 100 AND 599", name="monitor_expected_status"),

@@ -29,7 +29,7 @@ def test_http_status_codes(
     # Act
     result = check_http(
         "https://example.com",
-        transport=transport
+        address="93.184.216.34", transport=transport
     )
 
     # Assert
@@ -63,7 +63,7 @@ def test_http_network_errors(
     # Act
     result = check_http(
         "https://example.com",
-        transport=transport
+        address="93.184.216.34", transport=transport
     )
 
     # Assert
@@ -81,6 +81,6 @@ def test_head_exact_status_and_timeout(status, healthy):
         return httpx.Response(status)
 
     result = check_http("https://example.com", timeout=7, method="HEAD",
-                        expected_status_code=404, transport=httpx.MockTransport(respond))
+                        address="93.184.216.34", expected_status_code=404, transport=httpx.MockTransport(respond))
     assert result.healthy is healthy
     assert result.status_code == status

@@ -7,6 +7,8 @@ from threading import Event
 from sqlalchemy.exc import SQLAlchemyError
 
 from watchtower.repositories.schedule import SqlScheduleRepository
+from watchtower.repositories.approved_targets import ApprovedTargetRepository
+from watchtower.security.targets import TargetAuthorizationService
 from watchtower.services.monitor_service import TargetNotAllowedError, check_target
 
 
@@ -18,7 +20,8 @@ def run_one(repository: SqlScheduleRepository) -> bool:
     if claim is None:
         return False
     try:
-        result = check_target(claim.monitor, claim.execution_id)
+        policy = TargetAuthorizationService(ApprovedTargetRepository(repository.engine))
+        result = check_target(claim.monitor, claim.execution_id, policy)
         result.scheduled_at = claim.scheduled_at
     except TargetNotAllowedError:
         result = None

@@ -9,6 +9,7 @@ import { MonitorsPage } from './monitors';
 import { NotificationsPage } from './notifications';
 import { OverviewPage } from './overview';
 import { ShellComponent } from './shell';
+import { TargetSecurityPage } from './target-security';
 
 @Component({
   selector: 'wt-app',
@@ -31,6 +32,7 @@ bootstrapApplication(App, {
           { path: 'monitors/:id', component: MonitorDetailsPage },
           { path: 'incidents', component: IncidentsPage },
           { path: 'notifications', component: NotificationsPage },
+          { path: 'settings/target-security', component: TargetSecurityPage },
         ],
       },
       { path: '**', redirectTo: '' },

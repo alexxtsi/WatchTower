@@ -38,7 +38,9 @@
           </span>
         </div>
         <div class="panel-body">
-          @if (isStale(monitor)) {
+          @if (monitor.policy_blocked) {
+            <p class="alert alert-info">Policy blocked: {{ monitor.policy_blocked }}</p>
+          } @else if (isStale(monitor)) {
             <p class="alert alert-info">The next scheduled check is overdue.</p>
           }
           <div class="latest-result">

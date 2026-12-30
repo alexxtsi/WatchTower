@@ -7,7 +7,6 @@ from sqlalchemy import insert
 from sqlalchemy.exc import IntegrityError
 
 from watchtower.checkers.http import HttpCheckResult
-from watchtower.checkers.tcp import TcpCheckResult
 from watchtower.database import engine
 from watchtower.dependencies import get_current_session, require_csrf
 from watchtower.main import create_app
@@ -17,7 +16,7 @@ from watchtower.schemas import MonitorCheckResponse, MonitorCreate
 from watchtower.services import monitor_service
 
 BASE = "/api/v1/monitors"
-HTTP = "http://127.0.0.1:8000/healthy"
+HTTP = "http://93.184.216.34:8000/healthy"
 TCP = "tcp://127.0.0.1:8000"
 
 
@@ -26,11 +25,9 @@ def checkers(monkeypatch):
     http = Mock(return_value=HttpCheckResult(
         url=HTTP, healthy=True, status_code=200, elapsed_ms=1, error=None
     ))
-    tcp = Mock(return_value=TcpCheckResult(
-        host="127.0.0.1", port=8000, healthy=False, elapsed_ms=2, error="connection_refused"
-    ))
+    tcp = Mock()
     monkeypatch.setattr(monitor_service, "check_http", http)
-    monkeypatch.setattr(monitor_service, "check_tcp", tcp)
+    monkeypatch.setattr("socket.create_connection", tcp)
     return http, tcp
 
 
@@ -42,7 +39,7 @@ def test_dashboard(client, checkers):
     assert first["status_code"] == 200
     assert client.get(path).json()["status"] == "up"
     assert client.put(path, json={"name": "Socket", "url": TCP}).status_code == 403
-    config = {"name": "Edited", "url": "http://127.0.0.1:8000/slow", "method": "HEAD",
+    config = {"name": "Edited", "url": "http://93.184.216.34:8000/slow", "method": "HEAD",
               "timeout_seconds": 9, "description": "Probe headers", "expected_status_code": 204}
     edited = client.put(path, json=config).json()
     assert edited["status"] == "pending"
@@ -52,7 +49,7 @@ def test_dashboard(client, checkers):
     assert client.post(path + "/check").status_code == 409
     assert client.patch(path, json={"enabled": True}).json()["next_due_at"]
     second = client.post(path + "/check").json()
-    checkers[0].assert_called_with(config["url"], timeout=9, method="HEAD", expected_status_code=204)
+    checkers[0].assert_called_with(config["url"], address="93.184.216.34", timeout=9, method="HEAD", expected_status_code=204)
     assert client.get(path).json()["last_elapsed_ms"] == second["elapsed_ms"]
     assert client.get(path + "/history").json() == [second, first]
     assert client.get(path + "/history?limit=1").json() == [second]
@@ -90,9 +87,10 @@ def test_legacy_tcp_monitor(client, repository, checkers):
     assert client.post(BASE, json={"name": "Socket", "url": TCP}).status_code == 403
     legacy = repository.create(MonitorCreate(name="Socket", url=TCP))
     path = f"{BASE}/{legacy.id}"
-    result = client.post(path + "/check").json()
-    assert result["error"] == "connection_refused" and result["status_code"] is None
-    checkers[1].assert_called_once_with("127.0.0.1", 8000)
+    assert client.post(path + "/check").status_code == 403
+    assert client.get(path).json()["policy_blocked"]
+    assert client.get(path + "/history").json() == []
+    checkers[1].assert_not_called()
     assert client.patch(path, json={"enabled": False}).json()["enabled"] is False
     assert client.delete(path).status_code == 204
 
@@ -138,7 +136,7 @@ def test_postgres_persistence_and_constraints(checkers):
                 restored = fresh.get(path).json()
                 assert all(restored[key] == value for key, value in config.items())
                 assert restored["last_elapsed_ms"] == result["elapsed_ms"]
-                assert fresh.put(path, json={"name": "Edit", "url": "http://127.0.0.1:8000/slow"}).json()["status"] == "pending"
+                assert fresh.put(path, json={"name": "Edit", "url": "http://93.184.216.34:8000/slow"}).json()["status"] == "pending"
         finally:
             assert client.delete(path).status_code == 204
         assert repo.history(item["id"], 10) == []

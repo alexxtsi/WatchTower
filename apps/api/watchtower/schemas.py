@@ -2,6 +2,7 @@ from datetime import datetime
 from typing import Annotated, Literal
 from urllib.parse import urlsplit, urlunsplit
 from uuid import UUID, uuid4
+from watchtower.security.targets import origin_for
 
 from pydantic import AnyUrl, BaseModel, ConfigDict, Field, StringConstraints, UrlConstraints, field_serializer, field_validator
 
@@ -34,6 +35,18 @@ class MonitorCreate(BaseModel):
         return url
 
 
+class MonitorInput(MonitorCreate):
+    @field_validator("url", mode="before")
+    @classmethod
+    def unambiguous_authority(cls, value):
+        # Inspect the raw authority before the URL library canonicalizes numeric aliases or backslashes.
+        if isinstance(value, str) and not value.lower().startswith("tcp:"):
+            if "\\" in value or any(ord(c) <= 32 or ord(c) == 127 for c in value):
+                raise ValueError("Invalid target")
+            origin_for(value.split("?", 1)[0].split("#", 1)[0])
+        return value
+
+
 class MonitorState(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     enabled: bool
@@ -47,6 +60,8 @@ def display_url(url: str) -> str:
 
 
 class MonitorResponse(MonitorCreate):
+    requires_review: bool = False
+    policy_blocked: str | None = None
     id: int
     status: Literal["pending", "up", "down"] = "pending"
     consecutive_failures: int = 0

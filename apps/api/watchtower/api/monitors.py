@@ -3,7 +3,7 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Query
 
 from watchtower.dependencies import get_current_session, get_monitor_service, require_csrf
-from watchtower.schemas import MonitorCheckResponse, MonitorCreate, MonitorResponse, MonitorState
+from watchtower.schemas import MonitorCheckResponse, MonitorInput, MonitorResponse, MonitorState
 from watchtower.services.monitor_service import (
     MonitorPausedError,
     MonitorService,
@@ -21,8 +21,8 @@ def not_found():
 
 
 @router.post("", status_code=201)
-def create_monitor(monitor: MonitorCreate, service: Service, session: CsrfSession) -> MonitorResponse:
-    return service.create_monitor(monitor)
+def create_monitor(monitor: MonitorInput, service: Service, session: CsrfSession) -> MonitorResponse:
+    return service.create_monitor(monitor, principal=session["username"])
 
 
 @router.get("")
@@ -41,11 +41,11 @@ def get_monitor(monitor_id: int, service: Service, session: Session) -> MonitorR
 @router.put("/{monitor_id}")
 def update_monitor(
     monitor_id: int,
-    monitor: MonitorCreate,
+    monitor: MonitorInput,
     service: Service,
     session: CsrfSession,
 ) -> MonitorResponse:
-    updated = service.update_monitor(monitor_id, monitor)
+    updated = service.update_monitor(monitor_id, monitor, principal=session["username"])
     if updated is None:
         raise not_found()
     return updated
@@ -72,7 +72,7 @@ def run_monitor_check(
     session: CsrfSession,
 ) -> MonitorCheckResponse:
     try:
-        result = service.run_check(monitor_id)
+        result = service.run_check(monitor_id, principal=session["username"])
     except MonitorPausedError as exc:
         raise HTTPException(status_code=409, detail="Monitor is paused") from exc
     if result is None:

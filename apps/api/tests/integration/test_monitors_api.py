@@ -6,7 +6,7 @@ from watchtower.schemas import MonitorCreate
 
 
 BASE_URL = "/api/v1/monitors"
-TARGET = "http://127.0.0.1:8000/healthy"
+TARGET = "http://93.184.216.34:8000/healthy"
 
 
 def test_health_endpoint(client):
@@ -197,13 +197,13 @@ def test_check_disallowed_target(client, repository, monkeypatch):
         "/api/v1/monitors",
         json={
             "name": "Disallowed target",
-            "url": "https://example.com"
+            "url": "https://127.0.0.1"
         }
     )
     
     assert response.status_code == 403
     assert client.get(BASE_URL).json() == []
-    legacy = repository.create(MonitorCreate(name="Legacy", url="https://example.com"))
+    legacy = repository.create(MonitorCreate(name="Legacy", url="https://127.0.0.1"))
     monitor_id = legacy.id
 
     # Act
@@ -213,8 +213,6 @@ def test_check_disallowed_target(client, repository, monkeypatch):
 
     # Assert
     assert response.status_code == 403
-    assert response.json()["detail"] == (
-        "Monitoring target is not allowed"
-    )
+    assert response.json()["code"] == "blocked_target"
 
     mock_checker.assert_not_called()

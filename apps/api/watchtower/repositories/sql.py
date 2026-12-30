@@ -41,17 +41,16 @@ class SqlMonitorRepository(MonitorRepository):
             row = db.execute(select(monitors).where(monitors.c.id == monitor_id)).mappings().first()
             return MonitorResponse(**row) if row else None
 
-    def update(self, monitor_id: int, monitor: MonitorCreate | MonitorState, *,
-               require_same_target: bool = False) -> MonitorResponse | None:
+    def update(self, monitor_id: int, monitor: MonitorCreate | MonitorState) -> MonitorResponse | None:
         match = monitors.c.id == monitor_id
         with self.engine.begin() as db:
             old = db.execute(select(monitors).where(match).with_for_update()).mappings().first()
             if old is None:
                 return None
             values = monitor.model_dump(mode="json")
+            if isinstance(monitor, MonitorCreate):
+                values["requires_review"] = False
             if old["url"] != values.get("url", old["url"]):
-                if require_same_target:
-                    return None
                 values.update(status="pending", last_checked_at=None, last_elapsed_ms=None)
             interval = timedelta(seconds=values.get("interval_seconds", old["interval_seconds"]))
             if not monitor.enabled:

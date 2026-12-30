@@ -31,11 +31,9 @@ collection keep their contracts. All monitor routes require a session;
 mutations require the CSRF token. A completed unhealthy check returns `200`
 with `healthy: false`; a paused check returns `409`.
 
-New or changed targets must exactly match an existing allowed HTTP/HTTPS URL
-or the write returns `403`. No HTTPS URL is currently allowlisted. Invalid
-configuration returns `422` without echoing the submitted values. Legacy TCP
-targets can continue running if previously allowed; off-list targets cannot
-run. Query strings and fragments on old targets are redacted in responses.
+WT-210 supersedes the original loopback allowlist. See [Target Security](wt-210-target-security.md)
+for approval rules and pre-upgrade monitor review. Invalid configuration returns `422`
+without echoing the submitted values. Query strings and fragments on old targets are redacted in responses.
 Use Pause/Resume or Delete to manage these without re-entering the URL.
 
 Migration `f91a273dc650` adds settings to `monitors` and backfills the elapsed
@@ -57,7 +55,7 @@ From `apps/api`:
 )
 ```
 
-Expected: migration at `f91a273dc650`, no schema drift. Monitor API tests exercise
+Expected: migration at the current head, no schema drift. Monitor API tests exercise
 create/edit/delete, rejected targets, auth/CSRF, state changes, HTTP settings and
 persistence. Scheduler tests use isolated schemas.
 
@@ -87,18 +85,17 @@ With Chrome and a matching ChromeDriver installed locally, start
 `chromedriver --port=9515` in a separate terminal. From `apps/frontend`, run:
 
 ```sh
-node tests/monitor-workflow.mjs
+WT_SMOKE_TARGET='https://your-approved-test-host/returns-204' node tests/monitor-workflow.mjs
 ```
 
 Sign in manually in the window it opens. The test uses only the dashboard to
 reject an off-list URL, create, edit, pause, reload, view, resume, run a
 check, and delete its uniquely named monitor. It does not read credentials.
 If interrupted, delete the `WT-209 smoke` monitor from the dashboard. The
-production stack does not contain a fixture listening on port 8000: a completed
-**DOWN** check with a duration and a history entry is expected there.
+test target must be reachable from the API and scheduler and respond to HEAD with 204.
 
 For a manual scheduler check, create a temporary monitor for
-`http://127.0.0.1:8000/healthy` with a 10-second interval. After one interval,
+that same controlled endpoint with a 10-second interval. After one interval,
 open **View details** and verify a scheduled result is present. Pause, wait
 another interval, and reopen details: there should be no new check. Resume,
 verify a fresh due time, then delete the temporary monitor.

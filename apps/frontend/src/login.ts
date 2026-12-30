@@ -9,7 +9,7 @@ import { AuthService } from './auth';
   template: `
     <main class="login-page">
       <div class="login-card">
-        <div class="login-brand"><span class="brand-mark" aria-hidden="true">WT</span><span>WatchTower</span></div>
+        <div class="login-brand"><img class="brand-mark" width="35" height="35" src="assets/brand/watchtower.svg" alt=""><span>WatchTower</span></div>
         <h1>Sign in</h1>
         <p>Use the administrator account to access the monitoring workspace.</p>
         <form class="login-form" (ngSubmit)="login()" aria-label="Sign in" novalidate>

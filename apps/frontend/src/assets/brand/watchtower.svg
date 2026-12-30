@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" role="img" aria-labelledby="wt-title">
+  <title id="wt-title">WatchTower</title>
+  <path fill="#D84C20" d="M7 25 18.5 41.5 13.5 62H28.5L31 48H33L35.5 62H50.5L45.5 41.5 57 25 32 43Z"/>
+  <path fill="#FF713B" d="M7 25 14 2 14.5 24 32 40.5 49.5 24 50 2 57 25 33 48H31Z"/>
+  <path fill="#FFAE32" d="M16 19.5Q32 .5 48 19.5Q32 38.5 16 19.5Z"/>
+  <path fill="#101114" d="M32 10.6Q28.2 19.5 32 28.4Q35.8 19.5 32 10.6Z"/>
+</svg>

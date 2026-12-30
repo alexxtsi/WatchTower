@@ -30,3 +30,10 @@ test('search and status filter compose; pause takes precedence over the last res
   assert.ok(!matchesMonitor(paused, '', 'up'));
   assert.ok(!matchesMonitor(paused, 'missing', 'paused'));
 });
+
+test('blocked checks do not count as outages; pause still takes precedence', () => {
+  const monitor = { ...probe, status: 'down', policy_blocked: 'Approval required' };
+  assert.ok(matchesMonitor(monitor, '', 'blocked'));
+  assert.ok(!matchesMonitor(monitor, '', 'down'));
+  assert.ok(matchesMonitor({ ...monitor, enabled: false }, '', 'paused'));
+});

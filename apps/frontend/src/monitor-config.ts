@@ -20,9 +20,9 @@ export function monitorForm(m?: MonitorConfig): MonitorConfig {
   };
 }
 
-export function matchesMonitor(m: MonitorConfig & { status: string }, search: string, status: string): boolean {
+export function matchesMonitor(m: MonitorConfig & { status: string; policy_blocked?: string | null }, search: string, status: string): boolean {
   const text = search.trim().toLowerCase();
-  return (!status || status === (m.enabled ? m.status : 'paused')) &&
+  return (!status || status === (!m.enabled ? 'paused' : m.policy_blocked ? 'blocked' : m.status)) &&
     [m.name, m.url].some(value => value.toLowerCase().includes(text));
 }
 

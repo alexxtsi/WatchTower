@@ -12,9 +12,11 @@ from sqlalchemy.schema import CreateSchema, DropSchema
 
 from watchtower.checkers.http import HttpCheckResult
 from watchtower.database import engine
-from watchtower.models import checks, metadata, monitors, scheduled_executions as runs
+from watchtower.models import checks, incidents, metadata, monitors, scheduled_executions as runs
 from watchtower.repositories.schedule import LEASE, SqlScheduleRepository
 from watchtower.repositories.sql import SqlMonitorRepository
+from watchtower.repositories.approved_targets import ApprovedTargetRepository
+from watchtower.security.targets import TargetAuthorizationService, TargetNotAllowedError
 from watchtower.scheduler import run_one
 from watchtower.schemas import MonitorCheckResponse, MonitorCreate
 from watchtower.services import monitor_service
@@ -22,7 +24,7 @@ from watchtower.services.monitor_service import MonitorService, check_target
 
 
 pytestmark = pytest.mark.skipif(os.getenv("WT_TEST_POSTGRES") != "1", reason="needs test PostgreSQL")
-URL = "http://127.0.0.1:8000/healthy"
+URL = "http://93.184.216.34:8000/healthy"
 
 
 @pytest.fixture
@@ -241,7 +243,7 @@ def test_unexpected_checker_failure_is_persisted(database, due, monkeypatch):
 
 
 def test_denied_target_never_reaches_checker(database, monkeypatch):
-    monitor = SqlMonitorRepository(database).create(MonitorCreate(name="Blocked", url="https://example.org"))
+    monitor = SqlMonitorRepository(database).create(MonitorCreate(name="Blocked", url="https://127.0.0.1"))
     with database.begin() as db:
         db.execute(update(monitors).where(monitors.c.id == monitor.id).values(next_due_at=func.now()))
     checker = Mock()
@@ -251,3 +253,33 @@ def test_denied_target_never_reaches_checker(database, monkeypatch):
     with database.connect() as db:
         assert db.scalar(select(runs.c.state)) == "failed"
         assert db.scalar(select(checks.c.id)) is None
+
+
+def test_revocation_between_claim_and_retry(database, monkeypatch):
+    approvals = ApprovedTargetRepository(database)
+    origin = {"protocol": "https", "host": "10.10.1.2", "port": 443}
+    approval_id = approvals.save(origin)
+    service = MonitorService(SqlMonitorRepository(database), TargetAuthorizationService(approvals))
+    monitor = service.create_monitor(MonitorCreate(name="Private", url="https://10.10.1.2/health", failure_threshold=1))
+    checker = Mock(return_value=HttpCheckResult(url=str(monitor.url), status_code=200,
+                                               healthy=True, elapsed_ms=1, error=None))
+    monkeypatch.setattr(monitor_service, "check_http", checker)
+    with database.begin() as db:
+        db.execute(update(monitors).values(next_due_at=func.now()))
+    assert SqlScheduleRepository(database).claim()
+    approvals.save({"enabled": False}, approval_id)
+    expire_claim(database)
+    assert run_one(SqlScheduleRepository(database))
+    with pytest.raises(TargetNotAllowedError):
+        service.run_check(monitor.id)
+    checker.assert_not_called()
+    assert service.history(monitor.id, 20) == []
+    with database.connect() as db:
+        assert db.scalar(select(incidents.c.id)) is None
+        assert db.scalar(select(monitors.c.consecutive_failures)) == 0
+    assert service.get_monitor(monitor.id).policy_blocked
+    approvals.save({"enabled": True}, approval_id)
+    assert service.run_check(monitor.id).healthy
+    assert approvals.remove(approval_id)
+    assert service.get_monitor(monitor.id).policy_blocked
+    assert len(service.history(monitor.id, 20)) == 1

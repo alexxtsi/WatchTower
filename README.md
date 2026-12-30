@@ -1,6 +1,6 @@
 # WatchTower
 
-WatchTower manages HTTP/HTTPS monitors and continues checking existing allowlisted TCP monitors. Angular talks to FastAPI, and
+WatchTower manages public and explicitly approved private HTTP/HTTPS monitors. Angular talks to FastAPI, and
 PostgreSQL stores monitors, check history, incidents and notification delivery
 state. See the [Sprint 2 backlog](docs/sprint-2.md) and the
 [Compose architecture](docs/decisions/wt-206-compose.md).
@@ -251,8 +251,7 @@ Open [WatchTower](http://127.0.0.1:4200) and [API docs](http://127.0.0.1:8001/do
 The proxy forwards `/api/**` to port 8001. The build output is in
 `apps/frontend/dist/watchtower/browser`.
 
-See [native development check targets](docs/sprint-2.md#check-targets-in-native-development)
-for a way to exercise the checkers locally.
+For a local monitoring fixture, use a reachable private HTTP service and approve its exact origin in Settings → Target Security. Loopback cannot be approved.
 
 ## API and verification
 
@@ -264,14 +263,9 @@ GET `/{id}/history?limit=20` returns 1–100 results at most. Timestamps use UTC
 Enabled monitors run automatically at their configured interval (10–3600 seconds)
 when the separate scheduler is running. Run Now remains available independently.
 
-New and retargeted monitors must use HTTP or HTTPS and exactly match the
-[server allowlist](apps/api/watchtower/services/monitor_service.py).
-The worker and manual checks independently enforce that same list. Existing TCP
-and off-list monitors are retained. See [monitor management](docs/wt-209-monitors.md)
-for the form, API, migration and Compose acceptance checks.
-The current policy only allows specific loopback URLs on port 8000. The full
-Compose stack supplies no listener there; without a reachable allowed target,
-checks cannot succeed. Redirects are disabled. A blocked Run Now request returns
+See [target security](docs/wt-210-target-security.md) for the public/private/blocked
+policy, approvals, upgrade, and verification. Pre-upgrade records remain available
+but require explicit review before execution. Redirects are disabled. A blocked Run Now request returns
 403 without opening a connection or recording a result. Missing monitors return
 404, invalid input 422 and unavailable storage 503. Errors use FastAPI's `detail`
 field. A completed unhealthy check returns 200 with `healthy: false`.
@@ -356,7 +350,7 @@ python -m watchtower.scheduler --poll-seconds 1
 ```
 
 Each process runs one check at a time and polls when idle. The scheduler
-applies the same target allowlist and HTTP/TCP timeouts as Run Now. Ctrl-C or
+applies the same target authorization and HTTP timeouts as Run Now. Ctrl-C or
 SIGTERM finishes in-flight work before exit. Uvicorn does not start a scheduler.
 
 * **Cadence:** New, migrated and re-enabled monitors first run one interval

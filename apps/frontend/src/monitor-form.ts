@@ -33,7 +33,9 @@ import { errorMessage, isUnauthorized } from './ui';
                   <label for="monitor-url">Target URL</label>
                   <input id="monitor-url" name="url" type="url" [(ngModel)]="draft.url" maxlength="2083" required
                          [disabled]="busy" spellcheck="false" aria-describedby="target-hint">
-                  <p id="target-hint" class="field-hint">The API validates targets against the server allowlist. Credentials, query strings and fragments are not allowed in new targets.</p>
+                  <p id="target-hint" class="field-hint">Public HTTP(S) targets are checked automatically. Private targets need an exact approval.
+                    Loopback, metadata, link-local and other special-purpose destinations cannot be approved.
+                    <a href="/settings/target-security" target="_blank" rel="noopener">Open Target Security in a new tab</a> to keep your draft.</p>
                 </div>
                 <div class="field">
                   <span class="field-label">Monitor type</span>

@@ -137,6 +137,7 @@ small, .muted { color: var(--text-muted); }
 .status-active { color: var(--red); background: var(--red-bg); }
 .status-resolved { color: var(--green); background: var(--green-bg); }
 .status-gray { color: var(--gray); background: var(--gray-bg); }
+.status-blocked { color: var(--amber); background: var(--amber-bg); }
 
 /* Monitor list */
 .monitor-list { list-style: none; padding: 0; margin: 0; overflow: visible; }

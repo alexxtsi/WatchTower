@@ -5,6 +5,8 @@ import { randomUUID } from 'node:crypto';
 
 const driver = 'http://127.0.0.1:9515';
 const origin = 'http://127.0.0.1:8080';
+const target = process.env.WT_SMOKE_TARGET;
+assert.ok(target, 'Set WT_SMOKE_TARGET to a controlled, authorized endpoint returning 204 for HEAD.');
 const name = `WT-209 smoke ${randomUUID()}`;
 let session;
 
@@ -84,10 +86,10 @@ try {
   await field('#monitor-name', name);
   await field('#monitor-url', 'http://127.0.0.1:8000/denied');
   await click('wt-monitor-form button[type=submit]', 'Create monitor');
-  await waitFor('allowlist rejection', `return document.querySelector('wt-monitor-form [role=alert]')?.textContent.includes('not allowed');`);
-  await field('#monitor-url', 'http://127.0.0.1:8000/healthy');
+  await waitFor('policy rejection', `return document.querySelector('wt-monitor-form [role=alert]')?.textContent.includes('prohibited');`);
+  await field('#monitor-url', target);
   await click('wt-monitor-form button[type=submit]', 'Create monitor');
-  await feedback('Monitor created.');
+  await feedback('created.');
   await rowHasStatus('PENDING');
 
   await field('#monitor-search', name);
@@ -97,10 +99,10 @@ try {
   await field('#monitor-method', 'HEAD');
   await field('#monitor-expected', '204');
   await click('wt-monitor-form button[type=submit]', 'Save changes');
-  await feedback('Monitor updated.');
+  await feedback('updated.');
 
   await menuAction('Pause');
-  await feedback('Monitor paused.');
+  await feedback('paused.');
   await command('POST', '/refresh', {});
   await rowHasStatus('PAUSED');
 

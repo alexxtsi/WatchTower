@@ -17,6 +17,7 @@ def check_http(
     url: str,
     timeout: float = 3.0,
     *,
+    address: str,
     method: str = "GET",
     expected_status_code: int | None = None,
     transport: httpx.BaseTransport | None = None
@@ -35,7 +36,10 @@ def check_http(
             trust_env=False
         ) as client:
 
-            with client.stream(method, url) as response:
+            original = httpx.URL(url)
+            with client.stream(method, original.copy_with(host=address),
+                               headers={"Host": original.netloc.decode("ascii")},
+                               extensions={"sni_hostname": original.raw_host.decode("ascii").removesuffix(".")}) as response:
                 status_code = response.status_code
 
                 matches = (200 <= status_code < 300 if expected_status_code is None

@@ -12,7 +12,8 @@
           "options": {
             "browser": "src/main.ts",
             "index": "src/index.html",
-            "styles": ["src/styles.css"],
+            "assets": [{ "glob": "**/*", "input": "src/assets/brand", "output": "assets/brand" }],
+            "styles": ["src/styles.css", "src/ember.css"],
             "tsConfig": "tsconfig.json",
             "outputPath": "dist/watchtower",
             "polyfills": ["zone.js"]

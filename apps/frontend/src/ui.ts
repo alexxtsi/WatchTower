@@ -1,9 +1,10 @@
 import type { Incident, Monitor, Observation } from './api';
 
-export type MonitorStatus = 'up' | 'down' | 'paused' | 'pending';
+export type MonitorStatus = 'up' | 'down' | 'paused' | 'pending' | 'blocked';
 
 export function monitorStatus(monitor: Monitor): MonitorStatus {
   if (!monitor.enabled) return 'paused';
+  if (monitor.policy_blocked) return 'blocked';
   return monitor.status === 'up' || monitor.status === 'down' ? monitor.status : 'pending';
 }
 
@@ -75,6 +76,26 @@ export function percent(healthy: number, total: number): string {
 export function averageMs(values: number[]): string {
   if (!values.length) return '—';
   return `${(values.reduce((sum, value) => sum + value, 0) / values.length).toFixed(0)} ms`;
+}
+
+export function overviewSample(histories: { monitor: Monitor; history: Observation[] | null }[]) {
+  const priority: Record<MonitorStatus, number> = { down: 0, blocked: 1, pending: 2, up: 3, paused: 4 };
+  const rows = histories.map(({ monitor, history }) => {
+    const checks = history && [...history].sort((a, b) => Date.parse(a.checked_at) - Date.parse(b.checked_at)).slice(-20);
+    const passed = checks?.filter(check => check.healthy).length ?? 0;
+    return { monitor, status: monitorStatus(monitor), checks,
+      summary: checks ? `${passed} passed, ${checks.length - passed} failed, oldest to newest.` : 'History unavailable' };
+  });
+  const activity = rows.flatMap(({ monitor, checks }) => (checks ?? []).map(observation => ({
+    monitorName: monitor.name, monitorId: monitor.id, observation,
+  }))).sort((a, b) => Date.parse(b.observation.checked_at) - Date.parse(a.observation.checked_at));
+  const passed = activity.filter(item => item.observation.healthy).length;
+  return {
+    signals: rows.sort((a, b) => priority[a.status] - priority[b.status] || a.monitor.name.localeCompare(b.monitor.name)).slice(0, 6),
+    unavailable: histories.filter(item => item.history === null).length,
+    recent: activity.slice(0, 8), total: activity.length, passed, failed: activity.length - passed,
+    availability: percent(passed, activity.length), average: averageMs(activity.map(item => item.observation.elapsed_ms)),
+  };
 }
 
 export function isUnauthorized(error: unknown): boolean {

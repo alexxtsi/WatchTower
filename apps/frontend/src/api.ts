@@ -2,6 +2,7 @@ import { Injectable } from '@angular/core';
 import type { MonitorConfig } from './monitor-config';
 
 export interface Monitor extends MonitorConfig {
+  policy_blocked: string | null;
   id: number;
   status: string;
   consecutive_failures: number;
@@ -60,6 +61,20 @@ export interface IncidentSummary {
   incidents: Incident[];
 }
 
+export interface ApprovalConfig {
+  host: string;
+  protocol: 'http' | 'https';
+  port: number;
+  description: string;
+  enabled: boolean;
+}
+
+export interface Approval extends ApprovalConfig {
+  id: number;
+  created_at: string;
+  monitors: {id: number; name: string}[];
+}
+
 export class ApiError extends Error {
   constructor(readonly status: number, message: string) {
     super(message);
@@ -73,6 +88,28 @@ interface SessionResponse {
 
 @Injectable({ providedIn: 'root' })
 export class WatchTowerApi {
+  private readonly approvalsUrl = '/api/v1/approved-targets';
+
+  approvals(): Promise<Approval[]> {
+    return this.request(this.approvalsUrl);
+  }
+
+  associatedMonitors(id: number): Promise<Approval['monitors']> {
+    return this.request(`${this.approvalsUrl}/${id}/monitors`);
+  }
+
+  saveApproval(draft: ApprovalConfig, id?: number) {
+    return id === undefined ? this.request(this.approvalsUrl, 'POST', draft, true)
+      : this.request(`${this.approvalsUrl}/${id}`, 'PUT', draft, true);
+  }
+
+  setApprovalEnabled(id: number, enabled: boolean) {
+    return this.request(`${this.approvalsUrl}/${id}`, 'PATCH', {enabled}, true);
+  }
+
+  removeApproval(id: number) {
+    return this.request(`${this.approvalsUrl}/${id}`, 'DELETE', undefined, true);
+  }
   private readonly monitorsUrl = '/api/v1/monitors';
   private readonly authUrl = '/api/v1/auth';
   private readonly incidentsUrl = '/api/v1/incidents';

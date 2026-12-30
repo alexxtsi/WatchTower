@@ -35,15 +35,14 @@ class InMemoryMonitorRepository(MonitorRepository):
             item = self._monitors.get(monitor_id)
             return item.model_copy() if item else None
 
-    def update(self, monitor_id: int, monitor: MonitorCreate | MonitorState, *,
-               require_same_target: bool = False) -> MonitorResponse | None:
+    def update(self, monitor_id: int, monitor: MonitorCreate | MonitorState) -> MonitorResponse | None:
         with self._lock:
             old = self._monitors.get(monitor_id)
             if old is None:
                 return None
             item = old.model_copy(update=monitor.model_dump())
-            if require_same_target and item.url != old.url:
-                return None
+            if isinstance(monitor, MonitorCreate):
+                item.requires_review = False
             now = datetime.now(timezone.utc)
             if not item.enabled:
                 item.next_due_at = None

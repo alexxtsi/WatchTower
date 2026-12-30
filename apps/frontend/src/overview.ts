@@ -1,18 +1,12 @@
 import { DatePipe } from '@angular/common';
 import { Component, inject, OnDestroy } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, Incident, Monitor, Observation, WatchTowerApi } from './api';
+import { ApiError, Incident, WatchTowerApi } from './api';
 import { AuthService } from './auth';
 import {
-  averageMs, checkResult, errorMessage, incidentDuration, isUnauthorized,
-  monitorStatus, percent, statusLabel,
+  checkResult, errorMessage, incidentDuration, isUnauthorized,
+  monitorStatus, overviewSample, statusLabel,
 } from './ui';
-
-interface ActivityItem {
-  monitorId: number;
-  monitorName: string;
-  observation: Observation;
-}
 
 @Component({
   selector: 'wt-overview',
@@ -24,14 +18,12 @@ export class OverviewPage implements OnDestroy {
   private readonly auth = inject(AuthService);
   loading = true;
   error = '';
-  monitors: Monitor[] = [];
   activeIncidents: Incident[] = [];
-  recentActivity: ActivityItem[] = [];
+  sample = overviewSample([]);
+  lastComplete?: Date;
+  hasSnapshot = false;
   activeIncidentCount = 0;
-  availability = '—';
-  averageResponse = '—';
-  sampledChecks = 0;
-  stats = { total: 0, up: 0, down: 0, paused: 0, pending: 0 };
+  stats = { total: 0, up: 0, down: 0, paused: 0, pending: 0, blocked: 0 };
   private loadVersion = 0;
   private timer?: ReturnType<typeof setInterval>;
   private destroyed = false;
@@ -62,13 +54,12 @@ export class OverviewPage implements OnDestroy {
           return { monitor, history: await this.api.history(monitor.id, 20) };
         } catch (error) {
           if (isUnauthorized(error)) throw error;
-          return { monitor, history: [] as Observation[] };
+          return { monitor, history: null };
         }
       }));
       if (version !== this.loadVersion || this.destroyed) return;
 
-      this.monitors = monitors;
-      const counts = { total: monitors.length, up: 0, down: 0, paused: 0, pending: 0 };
+      const counts = { total: monitors.length, up: 0, down: 0, paused: 0, pending: 0, blocked: 0 };
       for (const monitor of monitors) {
         counts[monitorStatus(monitor)]++;
       }
@@ -78,19 +69,9 @@ export class OverviewPage implements OnDestroy {
         .filter(incident => incident.status === 'active')
         .slice(0, 5);
 
-      const activity = histories.flatMap(({ monitor, history }) =>
-        history.map(observation => ({
-          monitorId: monitor.id,
-          monitorName: monitor.name,
-          observation,
-        })),
-      );
-      activity.sort((a, b) => Date.parse(b.observation.checked_at) - Date.parse(a.observation.checked_at));
-      this.recentActivity = activity.slice(0, 8);
-      this.sampledChecks = activity.length;
-      const healthy = activity.filter(item => item.observation.healthy).length;
-      this.availability = percent(healthy, activity.length);
-      this.averageResponse = averageMs(activity.map(item => item.observation.elapsed_ms));
+      this.sample = overviewSample(histories);
+      this.hasSnapshot = true;
+      if (!this.sample.unavailable) this.lastComplete = new Date();
     } catch (error) {
       if (version !== this.loadVersion || this.destroyed) return;
       if (isUnauthorized(error)) {
